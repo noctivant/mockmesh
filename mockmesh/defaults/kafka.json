@@ -1,0 +1,58 @@
+{
+  "rules": [
+    {
+      "match": {
+        "topic": "order-events"
+      },
+      "produce_response": {
+        "error": null,
+        "offset": 0,
+        "partition": 0
+      },
+      "consume_response": {
+        "topic": "order-events",
+        "partition": 0,
+        "offset": 0,
+        "key": "mock-order-key",
+        "value": "{\"event\": \"order.created\", \"order_id\": \"ORD-001\", \"source\": \"MockMesh\"}"
+      },
+      "description": "Order events topic"
+    },
+    {
+      "match": {
+        "topic": "user-events"
+      },
+      "produce_response": {
+        "error": null,
+        "offset": 0,
+        "partition": 0
+      },
+      "consume_response": {
+        "topic": "user-events",
+        "partition": 0,
+        "offset": 0,
+        "key": "mock-user-key",
+        "value": "{\"event\": \"user.registered\", \"user_id\": \"USR-001\", \"source\": \"MockMesh\"}"
+      },
+      "description": "User events topic"
+    },
+    {
+      "match": {
+        "topic": "*"
+      },
+      "produce_response": {
+        "error": null,
+        "offset": 0,
+        "partition": 0
+      },
+      "consume_response": {
+        "topic": "mock-topic",
+        "partition": 0,
+        "offset": 0,
+        "key": "mock-key",
+        "value": "{\"event\": \"mock_event\", \"source\": \"MockMesh\"}"
+      },
+      "description": "Catch-all Kafka mock for any topic"
+    }
+  ]
+}

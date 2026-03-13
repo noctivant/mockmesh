@@ -1,0 +1,100 @@
+{
+  "rules": [
+    {
+      "match": { "url": "*/v1/users*", "method": "GET" },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "body": { "mocked": true, "message": "MockMesh default GET response" }
+      }
+    },
+    {
+      "match": { "url": "*/v1/users*", "method": "POST" },
+      "response": {
+        "status": 201,
+        "headers": { "Content-Type": "application/json" },
+        "body": { "mocked": true, "id": "mock-id-001", "created": true }
+      }
+    },
+    {
+      "match": { "url": "*/v1/users*", "method": "PUT" },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "body": { "mocked": true, "updated": true }
+      }
+    },
+    {
+      "match": { "url": "*/v1/users*", "method": "DELETE" },
+      "response": {
+        "status": 204,
+        "headers": {},
+        "body": null
+      }
+    },
+    {
+      "match": { "url": "*/metrics*", "method": "GET" },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "body": { "mocked": true, "requests_per_sec": 42.5, "latency_ms": 12 }
+      }
+    },
+    {
+      "match": { "url": "*/health*", "method": "GET" },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "body": { "status": "ok", "mocked": true }
+      }
+    },
+    {
+      "match": { "url": "*/payments*", "method": "POST" },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "body": { "id": "pay_mock_001", "status": "succeeded", "mocked": true }
+      }
+    },
+    {
+      "match": { "url": "*", "method": "GET" },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "body": { "mocked": true, "message": "MockMesh default GET response" }
+      }
+    },
+    {
+      "match": { "url": "*", "method": "POST" },
+      "response": {
+        "status": 201,
+        "headers": { "Content-Type": "application/json" },
+        "body": { "mocked": true, "id": "mock-id-001", "created": true }
+      }
+    },
+    {
+      "match": { "url": "*", "method": "PUT" },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "body": { "mocked": true, "updated": true }
+      }
+    },
+    {
+      "match": { "url": "*", "method": "PATCH" },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "body": { "mocked": true, "patched": true }
+      }
+    },
+    {
+      "match": { "url": "*", "method": "DELETE" },
+      "response": {
+        "status": 204,
+        "headers": {},
+        "body": null
+      }
+    }
+  ]
+}

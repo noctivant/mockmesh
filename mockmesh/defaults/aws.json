@@ -1,0 +1,1084 @@
+{
+  "s3": {
+    "ListBuckets": {
+      "Buckets": [],
+      "Owner": {
+        "DisplayName": "mock",
+        "ID": "mock-id"
+      }
+    },
+    "CreateBucket": {
+      "Location": "/mock-bucket"
+    },
+    "DeleteBucket": {},
+    "HeadBucket": {},
+    "GetObject": {
+      "Body": "",
+      "ContentLength": 0,
+      "ContentType": "application/octet-stream",
+      "ETag": "\"mock-etag\""
+    },
+    "PutObject": {
+      "ETag": "\"mock-etag\""
+    },
+    "DeleteObject": {},
+    "DeleteObjects": {
+      "Deleted": [],
+      "Errors": []
+    },
+    "HeadObject": {
+      "ContentLength": 0,
+      "ContentType": "application/octet-stream",
+      "ETag": "\"mock-etag\""
+    },
+    "ListObjectsV2": {
+      "Contents": [],
+      "KeyCount": 0,
+      "IsTruncated": false
+    },
+    "ListObjects": {
+      "Contents": [],
+      "IsTruncated": false
+    },
+    "CopyObject": {
+      "CopyObjectResult": {
+        "ETag": "\"mock-etag\""
+      }
+    },
+    "GetBucketPolicy": {
+      "Policy": "{\"Version\":\"2012-10-17\",\"Statement\":[]}"
+    },
+    "PutBucketPolicy": {},
+    "GetBucketCors": {
+      "CORSRules": []
+    },
+    "PutBucketCors": {},
+    "CreateMultipartUpload": {
+      "UploadId": "mock-upload-id-001",
+      "Bucket": "mock-bucket",
+      "Key": "mock-key"
+    },
+    "UploadPart": {
+      "ETag": "\"mock-part-etag\""
+    },
+    "CompleteMultipartUpload": {
+      "Location": "https://mock.s3.amazonaws.com/key",
+      "ETag": "\"mock-etag\""
+    },
+    "AbortMultipartUpload": {},
+    "ListMultipartUploads": {
+      "Uploads": [],
+      "IsTruncated": false
+    }
+  },
+  "dynamodb": {
+    "CreateTable": {
+      "TableDescription": {
+        "TableName": "mock",
+        "TableStatus": "ACTIVE",
+        "TableArn": "arn:aws:dynamodb:us-east-1:123456789012:table/mock"
+      }
+    },
+    "DeleteTable": {
+      "TableDescription": {
+        "TableStatus": "DELETING"
+      }
+    },
+    "DescribeTable": {
+      "Table": {
+        "TableName": "mock",
+        "TableStatus": "ACTIVE",
+        "ItemCount": 0,
+        "TableSizeBytes": 0
+      }
+    },
+    "ListTables": {
+      "TableNames": []
+    },
+    "PutItem": {},
+    "GetItem": {
+      "Item": {}
+    },
+    "DeleteItem": {},
+    "UpdateItem": {
+      "Attributes": {}
+    },
+    "Query": {
+      "Items": [],
+      "Count": 0,
+      "ScannedCount": 0
+    },
+    "Scan": {
+      "Items": [],
+      "Count": 0,
+      "ScannedCount": 0
+    },
+    "BatchWriteItem": {
+      "UnprocessedItems": {}
+    },
+    "BatchGetItem": {
+      "Responses": {},
+      "UnprocessedKeys": {}
+    },
+    "TransactWriteItems": {},
+    "TransactGetItems": {
+      "Responses": []
+    },
+    "DescribeTimeToLive": {
+      "TimeToLiveDescription": {
+        "TimeToLiveStatus": "DISABLED"
+      }
+    },
+    "UpdateTimeToLive": {
+      "TimeToLiveSpecification": {
+        "Enabled": true,
+        "AttributeName": "ttl"
+      }
+    },
+    "ListTagsOfResource": {
+      "Tags": []
+    },
+    "TagResource": {},
+    "CreateBackup": {
+      "BackupDetails": {
+        "BackupStatus": "CREATING"
+      }
+    },
+    "DescribeContinuousBackups": {
+      "ContinuousBackupsDescription": {
+        "ContinuousBackupsStatus": "ENABLED"
+      }
+    }
+  },
+  "sqs": {
+    "CreateQueue": {
+      "QueueUrl": "https://sqs.us-east-1.amazonaws.com/123456789012/mock-queue"
+    },
+    "DeleteQueue": {},
+    "GetQueueUrl": {
+      "QueueUrl": "https://sqs.us-east-1.amazonaws.com/123456789012/mock-queue"
+    },
+    "ListQueues": {
+      "QueueUrls": []
+    },
+    "SendMessage": {
+      "MessageId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "MD5OfMessageBody": "mockhash"
+    },
+    "SendMessageBatch": {
+      "Successful": [],
+      "Failed": []
+    },
+    "ReceiveMessage": {
+      "Messages": []
+    },
+    "DeleteMessage": {},
+    "DeleteMessageBatch": {
+      "Successful": [],
+      "Failed": []
+    },
+    "ChangeMessageVisibility": {},
+    "GetQueueAttributes": {
+      "Attributes": {
+        "ApproximateNumberOfMessages": "0"
+      }
+    },
+    "SetQueueAttributes": {},
+    "PurgeQueue": {}
+  },
+  "sns": {
+    "CreateTopic": {
+      "TopicArn": "arn:aws:sns:us-east-1:123456789012:mock-topic"
+    },
+    "DeleteTopic": {},
+    "ListTopics": {
+      "Topics": []
+    },
+    "GetTopicAttributes": {
+      "Attributes": {
+        "TopicArn": "arn:aws:sns:us-east-1:123456789012:mock-topic"
+      }
+    },
+    "SetTopicAttributes": {},
+    "Publish": {
+      "MessageId": "mock-sns-msg-id"
+    },
+    "PublishBatch": {
+      "Successful": [],
+      "Failed": []
+    },
+    "Subscribe": {
+      "SubscriptionArn": "arn:aws:sns:us-east-1:123456789012:mock-topic:mock-sub"
+    },
+    "Unsubscribe": {},
+    "ListSubscriptions": {
+      "Subscriptions": []
+    },
+    "ListSubscriptionsByTopic": {
+      "Subscriptions": []
+    },
+    "ConfirmSubscription": {
+      "SubscriptionArn": "arn:aws:sns:us-east-1:123456789012:mock-topic:mock-sub"
+    }
+  },
+  "lambda": {
+    "Invoke": {
+      "StatusCode": 200,
+      "Payload": "{\"statusCode\":200,\"body\":\"mock response\"}",
+      "FunctionError": "",
+      "LogResult": ""
+    },
+    "InvokeAsync": {
+      "Status": 202
+    },
+    "CreateFunction": {
+      "FunctionName": "mock-fn",
+      "FunctionArn": "arn:aws:lambda:us-east-1:123456789012:function:mock-fn",
+      "Runtime": "python3.12",
+      "State": "Active",
+      "Handler": "index.handler"
+    },
+    "DeleteFunction": {},
+    "GetFunction": {
+      "Configuration": {
+        "FunctionName": "mock-fn",
+        "Runtime": "python3.12",
+        "State": "Active",
+        "MemorySize": 128,
+        "Timeout": 30
+      }
+    },
+    "GetFunctionConfiguration": {
+      "FunctionName": "mock-fn",
+      "Runtime": "python3.12",
+      "State": "Active"
+    },
+    "ListFunctions": {
+      "Functions": []
+    },
+    "UpdateFunctionCode": {
+      "FunctionName": "mock-fn",
+      "State": "Active"
+    },
+    "UpdateFunctionConfiguration": {
+      "FunctionName": "mock-fn",
+      "State": "Active"
+    },
+    "PublishVersion": {
+      "Version": "1",
+      "State": "Active"
+    },
+    "CreateAlias": {
+      "AliasArn": "arn:aws:lambda:us-east-1:123456789012:function:mock-fn:live",
+      "Name": "live"
+    },
+    "ListAliases": {
+      "Aliases": []
+    },
+    "AddPermission": {
+      "Statement": "{\"Effect\":\"Allow\"}"
+    },
+    "ListEventSourceMappings": {
+      "EventSourceMappings": []
+    },
+    "CreateEventSourceMapping": {
+      "UUID": "mock-uuid",
+      "State": "Enabled"
+    },
+    "PutFunctionConcurrency": {
+      "ReservedConcurrentExecutions": 10
+    },
+    "GetAccountSettings": {
+      "AccountLimit": {
+        "TotalCodeSize": 80530636800,
+        "CodeSizeUnzipped": 262144000
+      }
+    }
+  },
+  "ecs": {
+    "CreateCluster": {
+      "cluster": {
+        "clusterName": "mock-cluster",
+        "clusterArn": "arn:aws:ecs:us-east-1:123456789012:cluster/mock-cluster",
+        "status": "ACTIVE"
+      }
+    },
+    "DeleteCluster": {
+      "cluster": {
+        "status": "INACTIVE"
+      }
+    },
+    "DescribeClusters": {
+      "clusters": [
+        {
+          "clusterName": "mock-cluster",
+          "status": "ACTIVE"
+        }
+      ],
+      "failures": []
+    },
+    "ListClusters": {
+      "clusterArns": []
+    },
+    "RegisterTaskDefinition": {
+      "taskDefinition": {
+        "taskDefinitionArn": "arn:aws:ecs:us-east-1:123456789012:task-definition/mock-task:1",
+        "family": "mock-task",
+        "revision": 1,
+        "status": "ACTIVE",
+        "containerDefinitions": []
+      }
+    },
+    "DeregisterTaskDefinition": {
+      "taskDefinition": {
+        "status": "INACTIVE"
+      }
+    },
+    "DescribeTaskDefinition": {
+      "taskDefinition": {
+        "taskDefinitionArn": "arn:aws:ecs:us-east-1:123456789012:task-definition/mock-task:1",
+        "family": "mock-task",
+        "revision": 1,
+        "status": "ACTIVE"
+      }
+    },
+    "ListTaskDefinitions": {
+      "taskDefinitionArns": []
+    },
+    "RunTask": {
+      "tasks": [
+        {
+          "taskArn": "arn:aws:ecs:us-east-1:123456789012:task/mock-cluster/mock-task-id",
+          "clusterArn": "arn:aws:ecs:us-east-1:123456789012:cluster/mock-cluster",
+          "lastStatus": "RUNNING",
+          "desiredStatus": "RUNNING"
+        }
+      ],
+      "failures": []
+    },
+    "StopTask": {
+      "task": {
+        "lastStatus": "STOPPED",
+        "stoppedReason": "mock stop"
+      }
+    },
+    "DescribeTasks": {
+      "tasks": [
+        {
+          "lastStatus": "RUNNING",
+          "desiredStatus": "RUNNING"
+        }
+      ],
+      "failures": []
+    },
+    "ListTasks": {
+      "taskArns": []
+    },
+    "CreateService": {
+      "service": {
+        "serviceArn": "arn:aws:ecs:us-east-1:123456789012:service/mock-cluster/mock-service",
+        "serviceName": "mock-service",
+        "status": "ACTIVE",
+        "desiredCount": 1,
+        "runningCount": 1,
+        "pendingCount": 0
+      }
+    },
+    "DeleteService": {
+      "service": {
+        "status": "DRAINING"
+      }
+    },
+    "DescribeServices": {
+      "services": [
+        {
+          "serviceName": "mock-service",
+          "status": "ACTIVE",
+          "desiredCount": 1,
+          "runningCount": 1
+        }
+      ],
+      "failures": []
+    },
+    "ListServices": {
+      "serviceArns": []
+    },
+    "UpdateService": {
+      "service": {
+        "serviceName": "mock-service",
+        "desiredCount": 2
+      }
+    },
+    "ListContainerInstances": {
+      "containerInstanceArns": []
+    }
+  },
+  "eks": {
+    "CreateCluster": {
+      "cluster": {
+        "name": "mock-cluster",
+        "arn": "arn:aws:eks:us-east-1:123456789012:cluster/mock-cluster",
+        "status": "CREATING",
+        "version": "1.28",
+        "endpoint": "https://mock.eks.amazonaws.com"
+      }
+    },
+    "DeleteCluster": {
+      "cluster": {
+        "status": "DELETING"
+      }
+    },
+    "DescribeCluster": {
+      "cluster": {
+        "name": "mock-cluster",
+        "arn": "arn:aws:eks:us-east-1:123456789012:cluster/mock-cluster",
+        "status": "ACTIVE",
+        "version": "1.28",
+        "endpoint": "https://mock.eks.amazonaws.com"
+      }
+    },
+    "ListClusters": {
+      "clusters": []
+    },
+    "CreateNodegroup": {
+      "nodegroup": {
+        "nodegroupName": "mock-ng",
+        "clusterName": "mock-cluster",
+        "status": "CREATING",
+        "capacityType": "ON_DEMAND",
+        "scalingConfig": {
+          "minSize": 1,
+          "maxSize": 3,
+          "desiredSize": 2
+        }
+      }
+    },
+    "DeleteNodegroup": {
+      "nodegroup": {
+        "status": "DELETING"
+      }
+    },
+    "DescribeNodegroup": {
+      "nodegroup": {
+        "nodegroupName": "mock-ng",
+        "status": "ACTIVE",
+        "scalingConfig": {
+          "minSize": 1,
+          "maxSize": 3,
+          "desiredSize": 2
+        },
+        "instanceTypes": [
+          "t3.medium"
+        ]
+      }
+    },
+    "ListNodegroups": {
+      "nodegroups": []
+    },
+    "UpdateNodegroupConfig": {
+      "update": {
+        "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+        "status": "InProgress"
+      }
+    },
+    "CreateFargateProfile": {
+      "fargateProfile": {
+        "fargateProfileName": "mock-fp",
+        "status": "CREATING"
+      }
+    },
+    "DeleteFargateProfile": {
+      "fargateProfile": {
+        "status": "DELETING"
+      }
+    },
+    "DescribeFargateProfile": {
+      "fargateProfile": {
+        "fargateProfileName": "mock-fp",
+        "status": "ACTIVE"
+      }
+    },
+    "ListFargateProfiles": {
+      "fargateProfileNames": []
+    },
+    "CreateAddon": {
+      "addon": {
+        "addonName": "mock-addon",
+        "status": "CREATING"
+      }
+    },
+    "DeleteAddon": {
+      "addon": {
+        "status": "DELETING"
+      }
+    },
+    "DescribeAddon": {
+      "addon": {
+        "addonName": "mock-addon",
+        "status": "ACTIVE",
+        "addonVersion": "v1.0.0"
+      }
+    },
+    "ListAddons": {
+      "addons": []
+    }
+  },
+  "ecr": {
+    "CreateRepository": {
+      "repository": {
+        "repositoryArn": "arn:aws:ecr:us-east-1:123456789012:repository/mock-repo",
+        "repositoryName": "mock-repo",
+        "repositoryUri": "123456789012.dkr.ecr.us-east-1.amazonaws.com/mock-repo"
+      }
+    },
+    "DeleteRepository": {
+      "repository": {
+        "repositoryName": "mock-repo"
+      }
+    },
+    "DescribeRepositories": {
+      "repositories": []
+    },
+    "ListImages": {
+      "imageIds": []
+    },
+    "DescribeImages": {
+      "imageDetails": []
+    },
+    "BatchGetImage": {
+      "images": [],
+      "failures": []
+    },
+    "BatchDeleteImage": {
+      "imageIds": [],
+      "failures": []
+    },
+    "GetAuthorizationToken": {
+      "authorizationData": [
+        {
+          "authorizationToken": "bW9ja3VzZXI6bW9ja3Bhc3M=",
+          "expiresAt": "2099-01-01T00:00:00Z",
+          "proxyEndpoint": "https://123456789012.dkr.ecr.us-east-1.amazonaws.com"
+        }
+      ]
+    },
+    "InitiateLayerUpload": {
+      "uploadId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "partSize": 10485760
+    },
+    "PutImage": {
+      "image": {
+        "imageId": {
+          "imageDigest": "sha256:mock",
+          "imageTag": "latest"
+        }
+      }
+    }
+  },
+  "rds": {
+    "CreateDBInstance": {
+      "DBInstance": {
+        "DBInstanceIdentifier": "mock-db",
+        "DBInstanceClass": "db.t3.micro",
+        "Engine": "mysql",
+        "DBInstanceStatus": "creating",
+        "Endpoint": {
+          "Address": "mock-db.mock.us-east-1.rds.amazonaws.com",
+          "Port": 3306
+        }
+      }
+    },
+    "DeleteDBInstance": {
+      "DBInstance": {
+        "DBInstanceStatus": "deleting"
+      }
+    },
+    "DescribeDBInstances": {
+      "DBInstances": [
+        {
+          "DBInstanceIdentifier": "mock-db",
+          "DBInstanceStatus": "available"
+        }
+      ]
+    },
+    "ModifyDBInstance": {
+      "DBInstance": {
+        "DBInstanceStatus": "modifying"
+      }
+    },
+    "RebootDBInstance": {
+      "DBInstance": {
+        "DBInstanceStatus": "rebooting"
+      }
+    },
+    "StopDBInstance": {
+      "DBInstance": {
+        "DBInstanceStatus": "stopping"
+      }
+    },
+    "StartDBInstance": {
+      "DBInstance": {
+        "DBInstanceStatus": "starting"
+      }
+    },
+    "CreateDBSnapshot": {
+      "DBSnapshot": {
+        "DBSnapshotIdentifier": "mock-snap",
+        "Status": "creating"
+      }
+    },
+    "DescribeDBSnapshots": {
+      "DBSnapshots": []
+    },
+    "RestoreDBInstanceFromDBSnapshot": {
+      "DBInstance": {
+        "DBInstanceStatus": "creating"
+      }
+    },
+    "CreateDBCluster": {
+      "DBCluster": {
+        "DBClusterIdentifier": "mock-cluster",
+        "Status": "creating",
+        "Engine": "aurora-mysql"
+      }
+    },
+    "DeleteDBCluster": {
+      "DBCluster": {
+        "Status": "deleting"
+      }
+    },
+    "DescribeDBClusters": {
+      "DBClusters": [
+        {
+          "DBClusterIdentifier": "mock-cluster",
+          "Status": "available"
+        }
+      ]
+    },
+    "CreateDBSubnetGroup": {
+      "DBSubnetGroup": {
+        "DBSubnetGroupName": "mock-subnet-group"
+      }
+    },
+    "DescribeDBSubnetGroups": {
+      "DBSubnetGroups": []
+    },
+    "DescribeDBEngineVersions": {
+      "DBEngineVersions": [
+        {
+          "Engine": "mysql",
+          "EngineVersion": "8.0.35"
+        }
+      ]
+    }
+  },
+  "elasticache": {
+    "CreateCacheCluster": {
+      "CacheCluster": {
+        "CacheClusterId": "mock-cache",
+        "CacheClusterStatus": "creating",
+        "Engine": "redis",
+        "EngineVersion": "7.0.12",
+        "CacheNodeType": "cache.t3.micro"
+      }
+    },
+    "DeleteCacheCluster": {
+      "CacheCluster": {
+        "CacheClusterStatus": "deleting"
+      }
+    },
+    "DescribeCacheClusters": {
+      "CacheClusters": [
+        {
+          "CacheClusterId": "mock-cache",
+          "CacheClusterStatus": "available"
+        }
+      ]
+    },
+    "ModifyCacheCluster": {
+      "CacheCluster": {
+        "CacheClusterStatus": "modifying"
+      }
+    },
+    "RebootCacheCluster": {
+      "CacheCluster": {
+        "CacheClusterStatus": "rebooting"
+      }
+    },
+    "CreateReplicationGroup": {
+      "ReplicationGroup": {
+        "ReplicationGroupId": "mock-rg",
+        "Status": "creating",
+        "Description": "Mock replication group",
+        "AutomaticFailover": "enabled",
+        "MultiAZ": "enabled"
+      }
+    },
+    "DeleteReplicationGroup": {
+      "ReplicationGroup": {
+        "Status": "deleting"
+      }
+    },
+    "DescribeReplicationGroups": {
+      "ReplicationGroups": [
+        {
+          "ReplicationGroupId": "mock-rg",
+          "Status": "available"
+        }
+      ]
+    },
+    "CreateCacheSubnetGroup": {
+      "CacheSubnetGroup": {
+        "CacheSubnetGroupName": "mock-subnet-group"
+      }
+    },
+    "DescribeCacheSubnetGroups": {
+      "CacheSubnetGroups": []
+    },
+    "DescribeCacheEngineVersions": {
+      "CacheEngineVersions": [
+        {
+          "Engine": "redis",
+          "EngineVersion": "7.0.12"
+        }
+      ]
+    },
+    "AddTagsToResource": {
+      "TagList": []
+    },
+    "ListTagsForResource": {
+      "TagList": []
+    }
+  },
+  "secretsmanager": {
+    "CreateSecret": {
+      "ARN": "arn:aws:secretsmanager:us-east-1:123456789012:secret:mock",
+      "Name": "mock-secret"
+    },
+    "DeleteSecret": {
+      "ARN": "arn:aws:secretsmanager:us-east-1:123456789012:secret:mock",
+      "DeletionDate": "2099-01-01T00:00:00Z"
+    },
+    "GetSecretValue": {
+      "SecretString": "{\"mock\":\"secret\",\"db_host\":\"localhost\",\"db_pass\":\"mock123\"}",
+      "Name": "mock-secret",
+      "VersionId": "mock-v1"
+    },
+    "PutSecretValue": {
+      "ARN": "arn:aws:secretsmanager:us-east-1:123456789012:secret:mock",
+      "VersionId": "mock-v2"
+    },
+    "UpdateSecret": {
+      "ARN": "arn:aws:secretsmanager:us-east-1:123456789012:secret:mock"
+    },
+    "RotateSecret": {
+      "ARN": "arn:aws:secretsmanager:us-east-1:123456789012:secret:mock"
+    },
+    "ListSecrets": {
+      "SecretList": []
+    },
+    "DescribeSecret": {
+      "ARN": "arn:aws:secretsmanager:us-east-1:123456789012:secret:mock",
+      "Name": "mock-secret"
+    },
+    "TagResource": {}
+  },
+  "ssm": {
+    "GetParameter": {
+      "Parameter": {
+        "Name": "/mock/param",
+        "Value": "mock-value",
+        "Type": "String",
+        "Version": 1
+      }
+    },
+    "GetParameters": {
+      "Parameters": [
+        {
+          "Name": "/mock/param",
+          "Value": "mock-value",
+          "Type": "String"
+        }
+      ],
+      "InvalidParameters": []
+    },
+    "GetParametersByPath": {
+      "Parameters": [
+        {
+          "Name": "/mock/path/param",
+          "Value": "mock-value"
+        }
+      ]
+    },
+    "PutParameter": {
+      "Version": 1,
+      "Tier": "Standard"
+    },
+    "DeleteParameter": {},
+    "AddTagsToResource": {},
+    "StartSession": {
+      "SessionId": "mock-session-a1b2c3d4-e5f6-7890-abcd",
+      "TokenValue": "mock-token",
+      "StreamUrl": "wss://mock.ssm.us-east-1.amazonaws.com/session"
+    },
+    "TerminateSession": {
+      "SessionId": "mock-session-id"
+    },
+    "SendCommand": {
+      "Command": {
+        "CommandId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+        "Status": "Pending",
+        "DocumentName": "AWS-RunShellScript"
+      }
+    },
+    "GetCommandInvocation": {
+      "Status": "Success",
+      "StandardOutputContent": "mock output",
+      "CommandId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+    },
+    "DescribeInstanceInformation": {
+      "InstanceInformationList": []
+    }
+  },
+  "sts": {
+    "GetCallerIdentity": {
+      "UserId": "MOCKUSERID",
+      "Account": "123456789012",
+      "Arn": "arn:aws:iam::123456789012:user/mock"
+    },
+    "AssumeRole": {
+      "Credentials": {
+        "AccessKeyId": "MOCKAKID123456789",
+        "SecretAccessKey": "mockSecretKey/mock/mock+mock",
+        "SessionToken": "mockSessionToken",
+        "Expiration": "2099-01-01T00:00:00Z"
+      },
+      "AssumedRoleUser": {
+        "AssumedRoleId": "MOCKROLEID:session",
+        "Arn": "arn:aws:sts::123456789012:assumed-role/MockRole/session"
+      }
+    },
+    "AssumeRoleWithWebIdentity": {
+      "Credentials": {
+        "AccessKeyId": "MOCKAKID",
+        "SecretAccessKey": "mockSecret",
+        "SessionToken": "mockToken",
+        "Expiration": "2099-01-01T00:00:00Z"
+      }
+    },
+    "GetSessionToken": {
+      "Credentials": {
+        "AccessKeyId": "MOCKAKID",
+        "SecretAccessKey": "mockSecret",
+        "SessionToken": "mockToken"
+      }
+    },
+    "DecodeAuthorizationMessage": {
+      "DecodedMessage": "{\"allowed\":true,\"context\":\"mock\"}"
+    }
+  },
+  "iam": {
+    "CreateRole": {
+      "Role": {
+        "RoleName": "mock-role",
+        "RoleId": "MOCKROLEID",
+        "Arn": "arn:aws:iam::123456789012:role/mock-role",
+        "Path": "/"
+      }
+    },
+    "DeleteRole": {},
+    "GetRole": {
+      "Role": {
+        "RoleName": "mock-role",
+        "RoleId": "MOCKROLEID",
+        "Arn": "arn:aws:iam::123456789012:role/mock-role"
+      }
+    },
+    "ListRoles": {
+      "Roles": [],
+      "IsTruncated": false
+    },
+    "AttachRolePolicy": {},
+    "DetachRolePolicy": {},
+    "ListAttachedRolePolicies": {
+      "AttachedPolicies": [],
+      "IsTruncated": false
+    },
+    "CreatePolicy": {
+      "Policy": {
+        "PolicyName": "mock-policy",
+        "PolicyId": "MOCKPOLICYID",
+        "Arn": "arn:aws:iam::123456789012:policy/mock-policy"
+      }
+    },
+    "DeletePolicy": {},
+    "GetPolicy": {
+      "Policy": {
+        "PolicyName": "mock-policy",
+        "Arn": "arn:aws:iam::123456789012:policy/mock-policy"
+      }
+    },
+    "ListPolicies": {
+      "Policies": [],
+      "IsTruncated": false
+    },
+    "CreateUser": {
+      "User": {
+        "UserName": "mock-user",
+        "UserId": "MOCKUSERID",
+        "Arn": "arn:aws:iam::123456789012:user/mock-user"
+      }
+    },
+    "DeleteUser": {},
+    "GetUser": {
+      "User": {
+        "UserName": "mock-user",
+        "UserId": "MOCKUSERID",
+        "Arn": "arn:aws:iam::123456789012:user/mock-user"
+      }
+    },
+    "ListUsers": {
+      "Users": [],
+      "IsTruncated": false
+    },
+    "CreateAccessKey": {
+      "AccessKey": {
+        "UserName": "mock-user",
+        "AccessKeyId": "MOCKAKID",
+        "SecretAccessKey": "mockSecret",
+        "Status": "Active"
+      }
+    },
+    "DeleteAccessKey": {},
+    "ListAccessKeys": {
+      "AccessKeyMetadata": [],
+      "IsTruncated": false
+    },
+    "CreateGroup": {
+      "Group": {
+        "GroupName": "mock-group",
+        "GroupId": "MOCKGROUPID",
+        "Arn": "arn:aws:iam::123456789012:group/mock-group"
+      }
+    },
+    "AddUserToGroup": {},
+    "ListGroupsForUser": {
+      "Groups": [],
+      "IsTruncated": false
+    },
+    "GetAccountSummary": {
+      "SummaryMap": {
+        "Users": 0,
+        "Roles": 0,
+        "Groups": 0,
+        "Policies": 0
+      }
+    }
+  },
+  "cloudwatch": {
+    "PutMetricData": {},
+    "GetMetricStatistics": {
+      "Datapoints": [],
+      "Label": "mock-metric"
+    },
+    "GetMetricData": {
+      "MetricDataResults": [],
+      "Messages": []
+    },
+    "ListMetrics": {
+      "Metrics": []
+    },
+    "PutMetricAlarm": {},
+    "DeleteAlarms": {},
+    "DescribeAlarms": {
+      "MetricAlarms": [],
+      "CompositeAlarms": []
+    },
+    "SetAlarmState": {},
+    "EnableAlarmActions": {},
+    "DisableAlarmActions": {},
+    "GetDashboard": {
+      "DashboardBody": "{\"widgets\":[]}",
+      "DashboardArn": "arn:aws:cloudwatch::123456789012:dashboard/mock"
+    },
+    "PutDashboard": {
+      "DashboardValidationMessages": []
+    },
+    "ListDashboards": {
+      "DashboardEntries": []
+    },
+    "DeleteDashboards": {}
+  },
+  "logs": {
+    "CreateLogGroup": {},
+    "DeleteLogGroup": {},
+    "DescribeLogGroups": {
+      "logGroups": []
+    },
+    "CreateLogStream": {},
+    "DeleteLogStream": {},
+    "DescribeLogStreams": {
+      "logStreams": []
+    },
+    "PutLogEvents": {
+      "nextSequenceToken": "mock-token"
+    },
+    "GetLogEvents": {
+      "events": [],
+      "nextForwardToken": "mock-fw-token",
+      "nextBackwardToken": "mock-bw-token"
+    },
+    "FilterLogEvents": {
+      "events": [],
+      "searchedLogStreams": []
+    },
+    "StartQuery": {
+      "queryId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+    },
+    "GetQueryResults": {
+      "results": [],
+      "status": "Complete"
+    },
+    "StopQuery": {
+      "success": true
+    },
+    "DescribeQueries": {
+      "queries": []
+    }
+  },
+  "events": {
+    "PutEvents": {
+      "FailedEntryCount": 0,
+      "Entries": [
+        {
+          "EventId": "mock-event-id"
+        }
+      ]
+    },
+    "CreateEventBus": {
+      "EventBusArn": "arn:aws:events:us-east-1:123456789012:event-bus/mock"
+    },
+    "DeleteEventBus": {},
+    "ListEventBuses": {
+      "EventBuses": []
+    },
+    "PutRule": {
+      "RuleArn": "arn:aws:events:us-east-1:123456789012:rule/mock-rule"
+    },
+    "DeleteRule": {},
+    "ListRules": {
+      "Rules": []
+    },
+    "PutTargets": {
+      "FailedEntryCount": 0,
+      "FailedEntries": []
+    },
+    "RemoveTargets": {
+      "FailedEntryCount": 0,
+      "FailedEntries": []
+    },
+    "ListTargetsByRule": {
+      "Targets": []
+    }
+  }
+}

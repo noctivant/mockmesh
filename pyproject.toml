@@ -1,0 +1,104 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mockmesh"
+version = "1.0.0"
+description = "Intercept and mock AWS, Azure, Kafka, RabbitMQ and HTTP calls locally — no application changes required"
+readme = "README.md"
+license = { text = "MIT" }
+authors = [{ name = "MockMesh Contributors" }]
+keywords = [
+    "mock", "testing", "local-development",
+    "aws", "azure", "kafka", "rabbitmq",
+    "boto3", "botocore", "mocking", "interceptor",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Testing",
+    "Topic :: Software Development :: Testing :: Mocking",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Typing :: Typed",
+]
+requires-python = ">=3.9"
+dependencies = []
+
+[project.optional-dependencies]
+aws = ["boto3>=1.20.0", "botocore>=1.23.0"]
+azure = [
+    "azure-core>=1.24.0",
+    "azure-storage-blob>=12.0.0",
+    "azure-cosmos>=4.0.0",
+    "azure-servicebus>=7.0.0",
+    "azure-keyvault-secrets>=4.0.0",
+]
+kafka = ["confluent-kafka>=1.9.0"]
+rabbitmq = ["pika>=1.2.0"]
+all = [
+    "boto3>=1.20.0",
+    "botocore>=1.23.0",
+    "azure-core>=1.24.0",
+    "azure-storage-blob>=12.0.0",
+    "azure-cosmos>=4.0.0",
+    "azure-servicebus>=7.0.0",
+    "azure-keyvault-secrets>=4.0.0",
+    "confluent-kafka>=1.9.0",
+    "pika>=1.2.0",
+]
+dev = [
+    "pytest>=7.0",
+    "pytest-cov>=4.0",
+    "black>=23.0",
+    "ruff>=0.1.0",
+    "mypy>=1.0",
+    "boto3>=1.20.0",
+    "botocore>=1.23.0",
+    "requests>=2.28.0",
+    "build>=1.0",
+    "twine>=4.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/your-org/mockmesh"
+Documentation = "https://mockmesh.readthedocs.io"
+Repository = "https://github.com/your-org/mockmesh"
+"Bug Tracker" = "https://github.com/your-org/mockmesh/issues"
+Changelog = "https://github.com/your-org/mockmesh/blob/main/CHANGELOG.md"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["mockmesh*"]
+
+[tool.setuptools.package-data]
+"mockmesh.defaults" = ["*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-v --tb=short"
+
+[tool.black]
+line-length = 100
+target-version = ["py39"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.9"
+warn_return_any = true
+warn_unused_configs = true
+ignore_missing_imports = true
