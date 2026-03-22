@@ -125,28 +125,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `MockSQLExecutor` — routes SQL to per-verb handlers backed by the NoSQL store
 - ARN and endpoint builder helpers shared with `aws/rds.py`
 
-#### Documentation
-- `docs/architecture.md` — component diagram, data flow, design decisions
-- `docs/getting-started.md` — installation, quick start, context manager
-- `docs/fallback-mode.md` — fallback modes, callbacks, register_handler/register_fallback
-- `docs/plugins.md` — writing custom plugins, BasePlugin lifecycle, URL dispatch
-- `docs/troubleshooting.md` — common issues, debugging, log locations
-- `docs/custom-config.md` — configuration reference with per-provider examples
-- Provider guides: AWS (18 services), Azure (Blob, Cosmos, KeyVault, ServiceBus, Event Hubs, Table, AppConfig), GCP (GCS, Pub/Sub, Secrets, Firestore), MongoDB, Redis, SQL, HTTP, Messaging, RDS/Aurora
-
-#### Examples
-- `sample_app.py` — test-suite launcher
-- `aws_test.py`, `azure_test.py`, `gcp_test.py` — cloud provider tests
-- `messaging_test.py` — Kafka + RabbitMQ
-- `http_test.py` — HTTP methods and custom overrides
-- `providers_test.py` — auto-detection verification
-- `sql_test.py` — SQL drivers and queries
-- `fallback_test.py`, `custom_handler_test.py`, `workflow_test.py`, `error_handling_test.py` — advanced features
-
 ### Package
 - `requests`, `boto3`, `botocore`, all `azure-*`, `confluent-kafka`, `kafka-python`, `pika`, `psycopg2-binary`, `pymysql`, `mysql-connector-python`, `pymongo`, `redis` in `dependencies`
 - Optional extras: `http`, `aws`, `azure`, `gcp`, `kafka`, `rabbitmq`, `sql`, `mongodb`, `redis`, `dev`
 
 ---
-
-*For full usage documentation see `README.md` and `docs/custom-config.md`.*
