@@ -1,33 +1,14 @@
-"""
-mockmesh.interceptors.kafka
-~~~~~~~~~~~~~~~~~~~~~~~~~~~
-Intercepts Kafka producer and consumer calls for both popular Python clients:
-
-* **confluent-kafka** (``confluent_kafka.Producer`` / ``Consumer``)
-* **kafka-python**    (``kafka.KafkaProducer`` / ``KafkaConsumer``)
-
-Strategy
---------
-Instead of patching the low-level socket layer (fragile, version-sensitive),
-we replace the *public client classes* with mock substitutes that:
-
-1. Accept the same constructor arguments so application code sees no diff.
-2. Delegate every produce/consume call to the
-   :class:`~mockmesh.response.engine.ResponseEngine`.
-3. Invoke delivery callbacks (when provided) synchronously so fire-and-forget
-   producers still get their confirmation callbacks.
-"""
-
 from __future__ import annotations
 
-import json
-from pathlib import Path
-import threading
-import time
+import importlib
+import importlib
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
+import confluent_kafka
+import kafka as kafka_python
+
+from mockmesh.core.fallback import FallbackConfig
 from mockmesh.core.logger import get_logger
-from mockmesh.interceptors.loader import load_json, merge_override
 from mockmesh.plugins.base import BasePlugin
 
 if TYPE_CHECKING:
@@ -36,37 +17,18 @@ if TYPE_CHECKING:
 _log = get_logger("interceptors.kafka")
 
 
-# ---------------------------------------------------------------------------
-# Default Kafka responses — loaded from JSON, user-overridable
-# ---------------------------------------------------------------------------
-
-_DEFAULTS_JSON = Path(__file__).parent.parent / "defaults" / "kafka.json"
-
-_KAFKA_RULES: list = load_json(_DEFAULTS_JSON, "rules")
-
-
-def _reload_kafka_rules(override_path=None) -> list:
-    """Reload built-in Kafka rules and prepend an optional user override."""
-    base = load_json(_DEFAULTS_JSON, "rules")
-    return merge_override(base, override_path, "rules")  # type: ignore[return-value]
+_active_kafka_rules: list = []
 
 
 def _match_kafka_rule(topic: str) -> dict:
-    """Return the first matching rule dict for the given topic."""
-    for rule in _KAFKA_RULES:
+    for rule in _active_kafka_rules:
         t = rule.get("match", {}).get("topic", "*")
         if t in ("*", topic):
             return rule
     return {}
 
 
-# ---------------------------------------------------------------------------
-# Mock Confluent Kafka objects
-# ---------------------------------------------------------------------------
-
-
 class _MockConfluentMessage:
-    """Simulates a ``confluent_kafka.Message``."""
 
     def __init__(self, topic: str, value: Any, offset: int = 0, partition: int = 0) -> None:
         self._topic = topic
@@ -109,7 +71,7 @@ class _MockConfluentProducer:
         **kwargs: Any,
     ) -> None:
         rule = _match_kafka_rule(topic)
-        pr = rule.get("produce_response", {"error": None, "offset": 0, "partition": 0})
+        pr = rule.get("response", {}).get("produce") or rule.get("produce_response", {"error": None, "offset": 0, "partition": 0})
         _log.info(
             "Intercepted Kafka produce (confluent)",
             extra={"mm_topic": topic, "mm_offset": pr.get("offset")},
@@ -139,7 +101,7 @@ class _MockConfluentConsumer:
             return None
         topic = self._topics[0]
         rule = _match_kafka_rule(topic)
-        cr = rule.get("consume_response", {})
+        cr = rule.get("response", {}).get("consume") or rule.get("consume_response", {})
         if not cr:
             return None
         _log.info("Intercepted Kafka poll (confluent)", extra={"mm_topic": topic})
@@ -155,11 +117,6 @@ class _MockConfluentConsumer:
 
     def close(self) -> None:
         self._running = False
-
-
-# ---------------------------------------------------------------------------
-# Mock kafka-python objects
-# ---------------------------------------------------------------------------
 
 
 class _MockKafkaProducer:
@@ -181,7 +138,7 @@ class _MockKafkaProducer:
 
     def send(self, topic: str, value: Any = None, key: Any = None, **kwargs: Any) -> Any:
         rule = _match_kafka_rule(topic)
-        pr = rule.get("produce_response", {"offset": 0, "partition": 0})
+        pr = rule.get("response", {}).get("produce") or rule.get("produce_response", {"offset": 0, "partition": 0})
         _log.info(
             "Intercepted Kafka send (kafka-python)",
             extra={"mm_topic": topic},
@@ -204,7 +161,7 @@ class _MockKafkaConsumer:
     def __iter__(self):
         for topic in self._topics:
             rule = _match_kafka_rule(topic)
-            cr = rule.get("consume_response", {})
+            cr = rule.get("response", {}).get("consume") or rule.get("consume_response", {})
             if cr:
                 yield _MockKafkaRecord(
                     topic=cr.get("topic", topic),
@@ -226,13 +183,7 @@ class _MockKafkaRecord:
         self.key = b"mock-key"
 
 
-# ---------------------------------------------------------------------------
-# Interceptor plugin
-# ---------------------------------------------------------------------------
-
-
 class KafkaInterceptor(BasePlugin):
-    """Replaces confluent-kafka and kafka-python client classes with mocks."""
 
     name = "kafka"
 
@@ -240,18 +191,23 @@ class KafkaInterceptor(BasePlugin):
         super().__init__(response_engine)
         self._originals: dict[str, Any] = {}
 
-    def activate(self, config: dict, storage=None,
-                 kafka_responses: str = None, **_) -> None:
-        """Activate the Kafka interceptor.
-
-        Parameters
-        ----------
-        kafka_responses:
-            Optional path to a JSON file with custom topic rules.
-            Rules in this file are prepended (higher priority) before built-ins.
-        """
-        global _KAFKA_RULES
-        _KAFKA_RULES = _reload_kafka_rules(kafka_responses)
+    def activate(
+        self,
+        config: dict,
+        *,
+        storage: "Any | None" = None,
+        provider_defaults: Optional[dict] = None,
+        fallback_config: Optional[FallbackConfig] = None,
+        custom_handlers: Optional[dict] = None,
+        **_: Any,
+    ) -> None:
+        self._fallback_config = fallback_config
+        self._custom_handlers = custom_handlers if custom_handlers is not None else {}
+        global _active_kafka_rules
+        if provider_defaults is not None:
+            kafka_rules = provider_defaults.get("kafka")
+            if kafka_rules is not None:
+                _active_kafka_rules = kafka_rules
         self._patch_confluent()
         self._patch_kafka_python()
         self._active = True
@@ -263,8 +219,6 @@ class KafkaInterceptor(BasePlugin):
         for key, original in self._originals.items():
             module_path, attr = key.rsplit(".", 1)
             try:
-                import importlib
-
                 mod = importlib.import_module(module_path)
                 setattr(mod, attr, original)
             except Exception:
@@ -274,45 +228,35 @@ class KafkaInterceptor(BasePlugin):
         _log.info("Kafka interceptor deactivated")
 
     def _patch_confluent(self) -> None:
-        try:
-            import confluent_kafka  # type: ignore
+        re = self.response_engine
 
-            re = self.response_engine
+        class _Producer(_MockConfluentProducer):
+            def __init__(self, conf: dict, **kwargs: Any):
+                super().__init__(conf, re, **kwargs)
 
-            class _Producer(_MockConfluentProducer):
-                def __init__(self, conf: dict, **kwargs: Any):
-                    super().__init__(conf, re, **kwargs)
+        class _Consumer(_MockConfluentConsumer):
+            def __init__(self, conf: dict, **kwargs: Any):
+                super().__init__(conf, re, **kwargs)
 
-            class _Consumer(_MockConfluentConsumer):
-                def __init__(self, conf: dict, **kwargs: Any):
-                    super().__init__(conf, re, **kwargs)
-
-            self._originals["confluent_kafka.Producer"] = confluent_kafka.Producer
-            self._originals["confluent_kafka.Consumer"] = confluent_kafka.Consumer
-            confluent_kafka.Producer = _Producer  # type: ignore
-            confluent_kafka.Consumer = _Consumer  # type: ignore
-            _log.debug("Patched confluent_kafka.Producer / Consumer")
-        except ImportError:
-            _log.debug("confluent-kafka not installed – skipping")
+        self._originals["confluent_kafka.Producer"] = confluent_kafka.Producer
+        self._originals["confluent_kafka.Consumer"] = confluent_kafka.Consumer
+        confluent_kafka.Producer = _Producer  # type: ignore
+        confluent_kafka.Consumer = _Consumer  # type: ignore
+        _log.debug("Patched confluent_kafka.Producer / Consumer")
 
     def _patch_kafka_python(self) -> None:
-        try:
-            import kafka  # type: ignore
+        re = self.response_engine
 
-            re = self.response_engine
+        class _KProducer(_MockKafkaProducer):
+            def __init__(self, **kwargs: Any):
+                super().__init__(re, **kwargs)
 
-            class _KProducer(_MockKafkaProducer):
-                def __init__(self, **kwargs: Any):
-                    super().__init__(re, **kwargs)
+        class _KConsumer(_MockKafkaConsumer):
+            def __init__(self, *topics: str, **kwargs: Any):
+                super().__init__(*topics, response_engine=re, **kwargs)
 
-            class _KConsumer(_MockKafkaConsumer):
-                def __init__(self, *topics: str, **kwargs: Any):
-                    super().__init__(*topics, response_engine=re, **kwargs)
-
-            self._originals["kafka.KafkaProducer"] = kafka.KafkaProducer
-            self._originals["kafka.KafkaConsumer"] = kafka.KafkaConsumer
-            kafka.KafkaProducer = _KProducer  # type: ignore
-            kafka.KafkaConsumer = _KConsumer  # type: ignore
-            _log.debug("Patched kafka.KafkaProducer / KafkaConsumer")
-        except ImportError:
-            _log.debug("kafka-python not installed – skipping")
+        self._originals["kafka.KafkaProducer"] = kafka_python.KafkaProducer
+        self._originals["kafka.KafkaConsumer"] = kafka_python.KafkaConsumer
+        kafka_python.KafkaProducer = _KProducer  # type: ignore
+        kafka_python.KafkaConsumer = _KConsumer  # type: ignore
+        _log.debug("Patched kafka.KafkaProducer / KafkaConsumer")

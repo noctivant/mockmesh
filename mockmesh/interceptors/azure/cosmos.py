@@ -38,8 +38,10 @@ def handle_cosmos(
         or str(req_headers.get("x-ms-documentdb-isquery", "")).lower() == "true"
         or str(req_headers.get("x-ms-documentdb-query-enable-scan", "")).lower() == "true"
     )
+    cosmos_col = f"cosmos--{collection}" if collection else ""
+
     if method == "POST" and is_query:
-        items    = sm.nosql.list(collection)
+        items    = sm.nosql.list(cosmos_col)
         list_tpl = dict(tpl.get("POST", {"Documents": [], "_count": 0, "_rid": "mock"}))
         list_tpl["Documents"] = [r["value"] for r in items]
         list_tpl["_count"]    = len(items)
@@ -59,14 +61,14 @@ def handle_cosmos(
             return FakeAzureResponse(tpl.get("GET_doc", {}).get("status", 200), {"ETag": etag}, _enc(item))
 
     if method == "GET" and not doc_id:
-        items    = sm.nosql.list(collection)
+        items    = sm.nosql.list(cosmos_col)
         list_tpl = dict(tpl.get("POST", {"Documents": [], "_count": 0, "_rid": "mock"}))
         list_tpl["Documents"] = [r["value"] for r in items]
         list_tpl["_count"]    = len(items)
         return FakeAzureResponse(200, {"Content-Type": "application/json"}, _enc(list_tpl))
 
     if method == "DELETE" and doc_id:
-        sm.nosql.delete(collection, doc_id)
+        sm.nosql.delete(cosmos_col, doc_id)
         return FakeAzureResponse(tpl.get("DELETE", {}).get("status", 204), {}, b"")
 
     return None

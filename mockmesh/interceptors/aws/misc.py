@@ -1,26 +1,18 @@
 from __future__ import annotations
 
-import json
 from typing import TYPE_CHECKING, Optional
 
-from mockmesh.interceptors.aws.s3 import read_body
+from mockmesh.interceptors.common import parse_json_body
 
 if TYPE_CHECKING:
     from mockmesh.storage.manager import StorageManager
 
 
-def _jb(req: dict) -> dict:
-    try:
-        raw = read_body(req)
-        return json.loads(raw.decode("utf-8", errors="replace")) if raw else {}
-    except Exception:
-        return {}
-
-
 def handle_ssm(sm: "StorageManager", req: dict, operation: str) -> Optional[dict]:
-    bd = _jb(req)
+    bd = parse_json_body(req)
     if operation == "PutParameter":
-        sm.ssm_put(name=bd.get("Name", "unknown"), value=bd.get("Value", ""), param_type=bd.get("Type", "String"))
+        sm.ssm_put(name=bd.get("Name", "unknown"), value=bd.get("Value", ""),
+                   param_type=bd.get("Type", "String"))
         return {"Version": 1, "Tier": "Standard"}
     if operation == "GetParameter":
         item = sm.ssm_get(bd.get("Name", ""))
@@ -31,7 +23,7 @@ def handle_ssm(sm: "StorageManager", req: dict, operation: str) -> Optional[dict
 
 
 def handle_secretsmanager(sm: "StorageManager", req: dict, operation: str) -> Optional[dict]:
-    bd = _jb(req)
+    bd = parse_json_body(req)
     if operation in ("CreateSecret", "PutSecretValue"):
         name  = bd.get("Name") or bd.get("SecretId", "unknown")
         entry = sm.secret_put(name, bd.get("SecretString", "{}"))
@@ -43,7 +35,7 @@ def handle_secretsmanager(sm: "StorageManager", req: dict, operation: str) -> Op
 
 
 def handle_elasticache(sm: "StorageManager", req: dict, operation: str) -> Optional[dict]:
-    bd = _jb(req)
+    bd = parse_json_body(req)
     if operation == "CreateCacheCluster":
         cid   = bd.get("CacheClusterId", "mock-cache")
         attrs = {

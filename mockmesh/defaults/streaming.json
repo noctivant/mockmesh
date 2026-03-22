@@ -1,0 +1,134 @@
+{
+  "_meta": {
+    "provider": "streaming",
+    "version": "1.0.0",
+    "format": "rules"
+  },
+  "_config": {},
+  "kafka": {
+    "rules": [
+      {
+        "description": "Order events topic",
+        "match": { "topic": "order-events" },
+        "response": {
+          "produce": { "error": null, "offset": 0, "partition": 0 },
+          "consume": {
+            "topic": "order-events",
+            "partition": 0,
+            "offset": 0,
+            "key": "mock-order-key",
+            "value": "{\"event\": \"order.created\", \"order_id\": \"ORD-001\", \"source\": \"MockMesh\"}"
+          }
+        }
+      },
+      {
+        "description": "User events topic",
+        "match": { "topic": "user-events" },
+        "response": {
+          "produce": { "error": null, "offset": 0, "partition": 0 },
+          "consume": {
+            "topic": "user-events",
+            "partition": 0,
+            "offset": 0,
+            "key": "mock-user-key",
+            "value": "{\"event\": \"user.registered\", \"user_id\": \"USR-001\", \"source\": \"MockMesh\"}"
+          }
+        }
+      },
+      {
+        "description": "Catch-all — any topic",
+        "match": { "topic": "*" },
+        "response": {
+          "produce": { "error": null, "offset": 0, "partition": 0 },
+          "consume": {
+            "topic": "mock-topic",
+            "partition": 0,
+            "offset": 0,
+            "key": "mock-key",
+            "value": "{\"event\": \"mock_event\", \"source\": \"MockMesh\"}"
+          }
+        }
+      }
+    ]
+  },
+  "rabbitmq": {
+    "rules": [
+      {
+        "description": "Order processing queue",
+        "match": { "queue": "order-queue", "exchange": "*" },
+        "response": {
+          "publish": {
+            "delivery_tag": 1,
+            "redelivered": false,
+            "exchange": "",
+            "routing_key": "order-queue"
+          },
+          "consume": {
+            "body": "{\"event\": \"order.created\", \"order_id\": \"ORD-001\", \"source\": \"MockMesh\"}",
+            "routing_key": "order-queue",
+            "exchange": "",
+            "delivery_tag": 1,
+            "redelivered": false
+          }
+        }
+      },
+      {
+        "description": "Email notification queue",
+        "match": { "queue": "email-notifications", "exchange": "*" },
+        "response": {
+          "publish": {
+            "delivery_tag": 2,
+            "redelivered": false,
+            "exchange": "",
+            "routing_key": "email-notifications"
+          },
+          "consume": {
+            "body": "{\"type\": \"welcome\", \"to\": \"user@example.com\", \"source\": \"MockMesh\"}",
+            "routing_key": "email-notifications",
+            "exchange": "",
+            "delivery_tag": 2,
+            "redelivered": false
+          }
+        }
+      },
+      {
+        "description": "Push notification queue",
+        "match": { "queue": "push-notifications", "exchange": "*" },
+        "response": {
+          "publish": {
+            "delivery_tag": 3,
+            "redelivered": false,
+            "exchange": "",
+            "routing_key": "push-notifications"
+          },
+          "consume": {
+            "body": "{\"type\": \"new-message\", \"user_id\": \"USR-001\", \"source\": \"MockMesh\"}",
+            "routing_key": "push-notifications",
+            "exchange": "",
+            "delivery_tag": 3,
+            "redelivered": false
+          }
+        }
+      },
+      {
+        "description": "Catch-all — any queue or exchange",
+        "match": { "queue": "*", "exchange": "*" },
+        "response": {
+          "publish": {
+            "delivery_tag": 1,
+            "redelivered": false,
+            "exchange": "mock-exchange",
+            "routing_key": "mock-routing-key"
+          },
+          "consume": {
+            "body": "{\"event\": \"mock_event\", \"source\": \"MockMesh\"}",
+            "routing_key": "mock-routing-key",
+            "exchange": "mock-exchange",
+            "delivery_tag": 1,
+            "redelivered": false
+          }
+        }
+      }
+    ]
+  }
+}

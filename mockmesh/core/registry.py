@@ -1,9 +1,3 @@
-"""
-mockmesh.core.registry
-~~~~~~~~~~~~~~~~~~~~~~
-Central registry for all MockMesh interceptor plugins.
-"""
-
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Dict, List
@@ -13,7 +7,6 @@ if TYPE_CHECKING:
 
 
 class PluginRegistry:
-    """Singleton registry for MockMesh plugins."""
 
     _instance: "PluginRegistry | None" = None
 
@@ -29,21 +22,9 @@ class PluginRegistry:
     def register(self, plugin: "BasePlugin") -> None:
         self._plugins[plugin.name] = plugin
 
-    def unregister(self, name: str) -> None:
-        self._plugins.pop(name, None)
-
     def activate_all(self, config: dict, **kwargs: Any) -> None:
-        """Call activate(config, **kwargs) on every registered plugin.
-
-        Extra kwargs (e.g. ``storage=<StorageManager>``) are forwarded to
-        plugins that declare them in their ``activate`` signature.
-        """
-        import inspect
         for plugin in self._plugins.values():
-            sig = inspect.signature(plugin.activate)
-            accepted = set(sig.parameters.keys())
-            extra = {k: v for k, v in kwargs.items() if k in accepted}
-            plugin.activate(config, **extra)
+            plugin.activate(config, **kwargs)
 
     def deactivate_all(self) -> None:
         for plugin in self._plugins.values():

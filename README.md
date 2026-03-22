@@ -1,15 +1,17 @@
 # MockMesh
 
-> **Run your application locally without touching external services – no `if ENV == local` required.**
+> **v0.0.1 Beta** | BSL-1.1 Licensed
 
-MockMesh is a Python library that intercepts outbound calls to AWS, Azure, Kafka, RabbitMQ, and any HTTP endpoint, returning configurable mock responses automatically. Your application code stays completely clean.
+> **Run your application locally without touching external services -- no `if ENV == local` required.**
+
+MockMesh intercepts outbound calls to AWS, Azure, GCP, Kafka, RabbitMQ, MongoDB, Redis, SQL databases, and any HTTP endpoint, returning configurable mock responses automatically. Your application code stays completely clean.
 
 ---
 
 ## The Problem
 
 ```python
-# Without MockMesh – conditional logic pollutes production code
+# Without MockMesh -- conditional logic pollutes production code
 import boto3, os
 
 def get_secret(name):
@@ -22,35 +24,29 @@ def get_secret(name):
 ## The Solution
 
 ```python
-# With MockMesh – one line, then your code runs identically everywhere
+# With MockMesh -- one line, then your code runs identically everywhere
 import mockmesh
 mockmesh.initialize()
 
 import boto3, json
 
-def get_secret(name):   # no conditional – works locally AND in production
+def get_secret(name):   # no conditional -- works locally AND in production
     client = boto3.client("secretsmanager")
     return json.loads(client.get_secret_value(SecretId=name)["SecretString"])
 ```
 
 ---
 
-## Features
+## Installation
 
-| Feature | Details |
-|---|---|
-| **Zero application changes** | No `if ENV == local` guards needed |
-| **HTTP / HTTPS** | Intercepts `requests`, `urllib`, and any SDK that uses them |
-| **AWS (boto3)** | 17 services, 240+ operations via botocore transport patch — no credentials required |
-| **Azure SDK** | Blob, Cosmos DB, Service Bus, Key Vault, SQL, Redis, AKS, ACI via azure-core transport patch |
-| **Kafka** | confluent-kafka and kafka-python producers/consumers |
-| **RabbitMQ** | pika BlockingConnection, channels, publish/consume |
-| **Unified config file** | One `custom_overrides.json` controls HTTP rules, AWS per-op overrides, Kafka topics, and RabbitMQ queues |
-| **Folder-based overrides** | Drop `aws.json`, `azure.json` etc. into any folder and pass `responses_path=` — or let MockMesh auto-detect `.mockmesh/` |
-| **Local persistence** | S3, DynamoDB, SQS, Cosmos DB, Service Bus, Key Vault backed by local SQLite/filesystem |
-| **Structured logging** | JSON log lines written to `.mockmesh/logs/mockmesh.log` — nothing on stdout by default |
-| **Dynamic callbacks** | Register Python callables for request-specific responses |
-| **Plugin system** | Add support for any service in ~50 lines |
+```bash
+pip install mockmesh
+
+# Install only the providers you need:
+pip install "mockmesh[aws]"
+pip install "mockmesh[azure]"
+pip install "mockmesh[aws,azure,kafka,rabbitmq,sql,mongodb,redis]"
+```
 
 ---
 
@@ -58,325 +54,532 @@ def get_secret(name):   # no conditional – works locally AND in production
 
 ```python
 import mockmesh
-
-engine = mockmesh.initialize()
+mockmesh.initialize()
 
 import boto3, requests
+
 s3 = boto3.client("s3", region_name="us-east-1")
 s3.put_object(Bucket="my-bucket", Key="hello.txt", Body=b"Hello World")
+obj = s3.get_object(Bucket="my-bucket", Key="hello.txt")
+print(obj["Body"].read())   # b"Hello World"
 
 r = requests.get("https://api.example.com/data")
-print(r.json())  # -> {"mocked": True}
+print(r.json())   # {"mocked": True}
 
 mockmesh.shutdown()
 ```
 
-> **Confirming the right version:** The package version is printed in the sample app header. After upgrading, verify the header shows `mockmesh v1.0.0` before running tests.
+No Docker. No credentials. No configuration files. Writes persist in memory -- `PutObject` followed by `GetObject` returns what you put.
 
 ---
 
-## Response Override System — Four Tiers
+## API Reference
 
-MockMesh resolves every request through four tiers in priority order:
+### `mockmesh.initialize(**kwargs) -> MockMeshEngine`
 
-```
-Tier 1 (highest)  responses_path folder  ->  explicit folder passed to initialize()
-Tier 2            .mockmesh/ auto-detect ->  *.json files at the workspace root
-Tier 3            Storage               ->  live data from PutObject / PutItem / Enqueue
-Tier 4 (lowest)   Defaults              ->  built-in aws.json / azure.json / kafka.json
-```
+Activates all interceptors. Call this **before** importing service SDKs. Safe to call multiple times (returns the existing engine on subsequent calls).
 
-The first tier that returns a non-empty response wins. See **[CUSTOM_CONFIG.md](CUSTOM_CONFIG.md)** for a complete configuration guide.
-
----
-
-## All `initialize()` Parameters
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `config_path` | `str \| Path` | `None` | Path to a JSON file with custom HTTP/AWS/Kafka/RabbitMQ rules |
+| `responses_path` | `str \| Path` | `None` | Folder containing provider override files (`aws.json`, `azure.json`, etc.) |
+| `storage_path` | `str \| Path` | `./.mockmesh` | Where MockMesh stores persisted data (blobs, NoSQL docs, SQL tables) |
+| `fallback_mode` | `str` | `"mock"` | What happens when an interceptor fails: `"mock"`, `"passthrough"`, or `"error"` |
+| `on_intercept_error` | `callable` | `None` | Callback `(provider, operation, exception) -> optional_response` called on failure |
+| `console_log` | `bool` | `False` | Print log output to stdout (by default, logs only go to `.mockmesh/logs/mockmesh.log`) |
+| `json_console` | `bool` | `True` | If `console_log` is True, use JSON format (False = human-readable) |
+| `log_level` | `int` | `DEBUG` | Python logging level for MockMesh's internal logger |
+| `plugins` | `list` | `None` | Explicit list of plugin instances (bypasses auto-detection) |
 
 ```python
 engine = mockmesh.initialize(
-    # Folder of per-service JSON override files (aws.json, azure.json, …)
-    # Priority: responses_path > .mockmesh/ auto-detect > built-in defaults
-    responses_path     = "config/overrides/",
-
-    # Unified routing rules file (HTTP URL matches, Kafka topic rules, …)
-    config_path        = "custom_overrides.json",
-
-    # Storage
-    storage_path       = "./.mockmesh",
-
-    # Logging
-    console_log        = False,         # False = file only (default)
-    json_console       = True,          # JSON format on console when True
-    log_level          = logging.DEBUG,
-
-    # Plugins
-    plugins            = None,          # None = all built-ins
+    config_path="test_overrides.json",
+    responses_path="fixtures/",
+    storage_path="/tmp/mockmesh-test",
+    fallback_mode="error",
+    console_log=True,
 )
 ```
 
----
+### `mockmesh.shutdown()`
 
-## Context Manager
+Stops all interceptors and flushes storage. After this, SDK calls hit real services again.
+
+### `mockmesh.engine(**kwargs) -> MockMeshEngine`
+
+Same parameters as `initialize()`, but returns a **context manager** instead of a singleton. Use this for scoped test runs:
 
 ```python
-with mockmesh.engine(
-    storage_path="./test-workspace",
-    responses_path="tests/fixtures/",
-) as mm:
+with mockmesh.engine(fallback_mode="error") as mm:
     run_my_tests()
-    item = mm.storage.s3_get("my-bucket", "config.json")
+# interceptors are automatically cleaned up here
+```
+
+### `mockmesh.register_handler(provider, operation, handler_fn)`
+
+Register a custom Python function for any provider + operation pair. The custom handler runs **instead of** the built-in interceptor logic.
+
+```python
+mockmesh.initialize()
+
+mockmesh.register_handler("aws", "s3.GetObject", lambda **kw: {
+    "Body": b"custom content",
+    "ContentType": "text/plain",
+})
+```
+
+### `mockmesh.register_fallback(provider, fallback_fn)`
+
+Register a per-provider fallback function called when the interceptor fails:
+
+```python
+mockmesh.register_fallback("aws", lambda prov, op, exc: {
+    "error": str(exc), "provider": prov
+})
 ```
 
 ---
 
-## Storage API
+## MockMeshEngine Properties
+
+The engine returned by `initialize()` or `engine()` exposes:
+
+| Property | Type | Description |
+|---|---|---|
+| `engine.storage` | `StorageManager` | Direct access to the storage layer for pre-seeding data |
+| `engine.active_providers` | `list[str]` | Which providers were auto-detected and activated (e.g. `["http", "aws", "azure"]`) |
+| `engine.fallback_config` | `FallbackConfig` | Access to modify fallback behavior after initialization |
+| `engine.response_engine` | `ResponseEngine` | The response resolution engine (advanced usage) |
+
+### Pre-seeding data via `engine.storage`
 
 ```python
 engine = mockmesh.initialize()
 
-# S3 / Azure Blob
-engine.storage.s3_put("bucket", "key.json", b'{"x":1}', "application/json")
-data = engine.storage.s3_get("bucket", "key.json")   # -> {"Body": b'...', ...}
+# S3
+engine.storage.s3_put("my-bucket", "config.json", b'{"key": "value"}', "application/json")
 
 # DynamoDB
 engine.storage.dynamo_put("Users", {"id": {"S": "u-1"}, "name": {"S": "Alice"}})
-item = engine.storage.dynamo_get("Users", {"id": {"S": "u-1"}})
 
 # SQS
 engine.storage.sqs_enqueue("MyQueue", "msg-1", '{"event": "order.created"}')
-msg = engine.storage.sqs_dequeue("MyQueue")
 
 # Cosmos DB
-engine.storage.cosmos_upsert("products", {"id": "p-1", "name": "Widget"})
-item = engine.storage.cosmos_get("products", "p-1")
+engine.storage.cosmos_upsert("profiles", {"id": "u-1", "name": "Alice"})
 
-# Generic NoSQL
-engine.storage.nosql.put("config", "app", {"debug": True})
-engine.storage.nosql.get("config", "app")
+# MongoDB
+engine.storage.mongo_insert("mydb", "users", "u-1", {"name": "Alice", "age": 30})
+
+# Redis
+engine.storage.redis_set(0, "session:u-1", {"token": "abc123"})
+
+# SSM Parameter Store
+engine.storage.ssm_put("/app/db-host", "localhost")
+
+# Secrets Manager
+engine.storage.secret_put("prod/db-creds", '{"user":"admin","pass":"secret"}')
 ```
 
 ---
 
-## Dynamic Handlers
+## Fallback Modes
+
+Control what happens when MockMesh encounters an operation it can't handle:
 
 ```python
-engine.add_dynamic_handler(
-    "GET https://users.internal.io/*",
-    lambda url, method, **_: {
-        "status": 200,
-        "body": {"id": url.split("/")[-1], "dynamic": True}
-    }
+# "mock" (default) -- return a safe generic response, never block
+mockmesh.initialize(fallback_mode="mock")
+
+# "error" -- raise InterceptError immediately (recommended for CI)
+mockmesh.initialize(fallback_mode="error")
+
+# "passthrough" -- call the real service (useful for hybrid staging)
+mockmesh.initialize(fallback_mode="passthrough")
+```
+
+### Per-provider overrides
+
+```python
+engine = mockmesh.initialize(fallback_mode="mock")
+
+# Let HTTP calls hit real APIs, mock everything else
+engine.fallback_config.provider_overrides["http"] = "passthrough"
+
+# Fail loudly if an unknown AWS operation is hit
+engine.fallback_config.provider_overrides["aws"] = "error"
+```
+
+### Error callback
+
+```python
+mockmesh.initialize(
+    fallback_mode="mock",
+    on_intercept_error=lambda provider, operation, exc:
+        print(f"[MockMesh] {provider}/{operation} failed: {exc}"),
 )
 ```
 
 ---
 
-## Supported AWS Services (17 services, 240+ operations)
+## Custom Response Overrides
 
-| Service | Key operations |
-|---|---|
-| **S3** | GetObject, PutObject, DeleteObject, ListObjectsV2, CreateBucket, Multipart uploads |
-| **DynamoDB** | PutItem, GetItem, Query, Scan, BatchWrite, TransactWrite, UpdateItem |
-| **SQS** | SendMessage, SendMessageBatch, ReceiveMessage, DeleteMessage, DeleteMessageBatch, PurgeQueue, GetQueueUrl, ListQueues |
-| **SNS** | Publish, PublishBatch, Subscribe, CreateTopic |
-| **Lambda** | Invoke, CreateFunction, UpdateFunctionCode, PublishVersion, CreateAlias |
-| **ECS** | RunTask, CreateService, DescribeClusters, RegisterTaskDefinition |
-| **EKS** | CreateCluster, CreateNodegroup, CreateFargateProfile |
-| **ECR** | CreateRepository, GetAuthorizationToken, PutImage |
-| **RDS** | CreateDBInstance, DescribeDBInstances, CreateDBCluster |
-| **ElastiCache** | CreateCacheCluster, CreateReplicationGroup |
-| **SecretsManager** | GetSecretValue, CreateSecret, PutSecretValue |
-| **SSM** | GetParameter, GetParametersByPath, PutParameter |
-| **STS** | GetCallerIdentity, AssumeRole, GetSessionToken |
-| **IAM** | CreateRole, AttachRolePolicy, CreateUser |
-| **CloudWatch** | PutMetricData, GetMetricData, PutMetricAlarm |
-| **CloudWatch Logs** | PutLogEvents, GetLogEvents, FilterLogEvents |
-| **EventBridge** | PutEvents, PutRule, PutTargets |
+### JSON config file
+
+Create a JSON file to control exactly what MockMesh returns:
+
+```json
+{
+  "http": {
+    "rules": [
+      {
+        "match": { "url_contains": "stripe.com", "method": "POST" },
+        "response": {
+          "status": 200,
+          "body": { "id": "pi_test_001", "status": "succeeded", "amount": 4999 }
+        }
+      },
+      {
+        "match": { "url": "https://api.sendgrid.com/v3/mail/send", "method": "POST" },
+        "response": { "status": 202, "body": null }
+      }
+    ]
+  },
+  "aws": {
+    "rules": [
+      {
+        "match": { "service": "secretsmanager", "operation": "GetSecretValue" },
+        "response": {
+          "status": 200,
+          "body": {
+            "SecretString": "{\"db_host\":\"localhost\",\"api_key\":\"sk-test-123\"}"
+          }
+        }
+      }
+    ]
+  },
+  "kafka": {
+    "rules": [
+      {
+        "match": { "topic": "order-events" },
+        "response": {
+          "produce": { "error": null, "offset": 42 },
+          "consume": { "value": "{\"order_id\":\"ORD-001\"}" }
+        }
+      }
+    ]
+  }
+}
+```
+
+```python
+mockmesh.initialize(config_path="test_overrides.json")
+```
+
+Rules are evaluated top-to-bottom, first match wins. HTTP rules support `url` (exact), `url_contains` (substring), and `method` filtering. AWS rules match by `service` and `operation`.
+
+### Folder-based overrides
+
+Drop provider-specific JSON files into a folder:
+
+```
+fixtures/
+├── aws.json
+├── azure.json
+└── http.json
+```
+
+```python
+mockmesh.initialize(responses_path="fixtures/")
+```
+
+Or place them in `.mockmesh/` at your project root -- they're picked up automatically with no arguments.
 
 ---
 
-## Supported Azure Services
+## Supported Providers
 
-| Service | Backed by |
+### Cloud
+
+| Provider | Key Services | Operations |
+|---|---|---|
+| **AWS** | S3, DynamoDB, SQS, SNS, Lambda, ECS, EKS, ECR, ElastiCache, SecretsManager, SSM, STS, IAM, CloudWatch, EventBridge, RDS/Aurora | 290+ |
+| **Azure** | Blob, Cosmos DB, Service Bus, Key Vault, Event Hubs, Storage Queue, Table Storage, App Configuration, SQL, Redis, AKS, ACI | 80+ |
+| **GCP** | GCS, Pub/Sub, Secret Manager, Firestore, BigQuery, Spanner, GKE, Cloud Run | 40+ |
+
+### Databases
+
+| Provider | Drivers |
 |---|---|
-| **Blob Storage** | Local blob filesystem |
-| **Cosmos DB** | Local NoSQL |
-| **Service Bus** | Local NoSQL queue semantics |
-| **Key Vault** | Local NoSQL |
-| **SQL / Redis / AKS / ACI** | Config mock (ARM) |
+| **Direct SQL** | `psycopg2`, `psycopg3`, `pymysql`, `mysql-connector`, `asyncpg`, `aiomysql` |
+| **MongoDB** | `pymongo` -- MongoClient, CRUD, queries (`$eq`, `$gt`, `$in`, `$regex`, `$and`, `$or`), cursors, aggregation |
+| **Redis** | `redis-py` -- strings, hashes, lists, sets, pipelines, `flushdb`/`flushall`, multiple databases |
+| **AWS RDS/Aurora** | 47 operations -- MySQL, PostgreSQL, MariaDB, Oracle, SQL Server, Aurora, Serverless v2 |
+
+### Messaging & HTTP
+
+| Provider | Libraries |
+|---|---|
+| **Kafka** | `confluent-kafka`, `kafka-python` |
+| **RabbitMQ** | `pika` BlockingConnection |
+| **HTTP** | Any URL via `requests` and `urllib` |
+
+---
+
+## Usage Examples
+
+### DynamoDB write and read
+
+```python
+import mockmesh
+mockmesh.initialize()
+
+import boto3
+
+ddb = boto3.client("dynamodb", region_name="us-east-1")
+ddb.put_item(
+    TableName="Users",
+    Item={"id": {"S": "u-1"}, "name": {"S": "Alice"}, "age": {"N": "30"}}
+)
+resp = ddb.get_item(TableName="Users", Key={"id": {"S": "u-1"}})
+print(resp["Item"]["name"]["S"])   # "Alice"
+```
+
+### SQS round-trip
+
+```python
+import mockmesh, boto3, json
+mockmesh.initialize()
+
+sqs = boto3.client("sqs", region_name="us-east-1")
+sqs.send_message(
+    QueueUrl="https://sqs.us-east-1.amazonaws.com/123/MyQueue",
+    MessageBody='{"order": 1}'
+)
+resp = sqs.receive_message(QueueUrl="https://sqs.us-east-1.amazonaws.com/123/MyQueue")
+print(json.loads(resp["Messages"][0]["Body"]))   # {"order": 1}
+```
+
+### Azure Cosmos DB
+
+```python
+import mockmesh
+mockmesh.initialize()
+
+from azure.cosmos import CosmosClient
+
+client = CosmosClient("https://mock.documents.azure.com:443/", credential="mock==")
+container = client.get_database_client("mydb").get_container_client("items")
+container.upsert_item({"id": "item-1", "name": "Widget", "price": 29.99})
+item = container.read_item("item-1", partition_key="item-1")
+print(item["name"])   # "Widget"
+```
+
+### MongoDB
+
+```python
+import mockmesh
+mockmesh.initialize()
+
+import pymongo
+
+client = pymongo.MongoClient("mongodb://localhost:27017")
+coll = client["mydb"]["users"]
+coll.insert_one({"name": "Alice", "age": 30})
+doc = coll.find_one({"name": "Alice"})
+print(doc["age"])   # 30
+```
+
+### Redis
+
+```python
+import mockmesh
+mockmesh.initialize()
+
+import redis
+
+r = redis.Redis(host="localhost", port=6379, db=0)
+r.set("session:u-1", "token-abc")
+print(r.get("session:u-1"))   # b"token-abc"
+
+r.hset("user:u-1", mapping={"name": "Alice", "plan": "pro"})
+print(r.hget("user:u-1", "plan"))   # b"pro"
+```
+
+### Direct SQL (psycopg2)
+
+```python
+import mockmesh
+mockmesh.initialize()
+
+import psycopg2
+
+conn = psycopg2.connect(host="localhost", database="app", user="admin")
+cur = conn.cursor()
+cur.execute("CREATE TABLE users (id SERIAL PRIMARY KEY, name TEXT, email TEXT)")
+cur.execute("INSERT INTO users (name, email) VALUES (%s, %s)", ("Alice", "alice@co.io"))
+conn.commit()
+
+cur.execute("SELECT name FROM users WHERE name LIKE %s", ("Ali%",))
+print(cur.fetchone()[0])   # "Alice"
+```
+
+### Kafka
+
+```python
+import mockmesh, json
+mockmesh.initialize()
+
+from confluent_kafka import Producer, Consumer
+
+producer = Producer({"bootstrap.servers": "localhost:9092"})
+producer.produce("events", value=json.dumps({"type": "signup"}).encode())
+producer.flush()
+```
+
+### Multi-service workflow
+
+```python
+import mockmesh, boto3, requests, json
+mockmesh.initialize()
+
+# HTTP call to Stripe
+r = requests.post("https://api.stripe.com/v1/charges", json={"amount": 4999})
+charge = r.json()
+
+# Write to DynamoDB
+ddb = boto3.client("dynamodb", region_name="us-east-1")
+ddb.put_item(TableName="charges", Item={
+    "id": {"S": charge["id"]}, "amount": {"N": "4999"}, "status": {"S": "succeeded"}
+})
+
+# Queue a notification
+sqs = boto3.client("sqs", region_name="us-east-1")
+sqs.send_message(
+    QueueUrl="https://sqs.us-east-1.amazonaws.com/123/receipts",
+    MessageBody=json.dumps({"charge_id": charge["id"]})
+)
+```
+
+---
+
+## Using with pytest
+
+```python
+# conftest.py
+import pytest
+import mockmesh
+
+@pytest.fixture(autouse=True)
+def mock_services():
+    with mockmesh.engine(fallback_mode="error") as mm:
+        yield mm
+```
+
+Every test automatically gets full service mocking. `fallback_mode="error"` ensures unhandled operations fail loudly in CI.
+
+---
+
+## Auto-Detection
+
+MockMesh automatically detects which service libraries are installed and only activates the relevant interceptors. No configuration needed.
+
+| Installed Package | Interceptor Activated |
+|---|---|
+| `botocore` | AWS (S3, DynamoDB, SQS, etc.) |
+| `azure.core` | Azure (Blob, Cosmos, Key Vault, etc.) |
+| `requests` | HTTP + GCP |
+| `confluent_kafka` or `kafka` | Kafka |
+| `pika` | RabbitMQ |
+| `psycopg2`, `pymysql`, `mysql.connector`, `asyncpg`, `aiomysql` | Direct SQL |
+| `pymongo` | MongoDB |
+| `redis` | Redis |
+
+Check what's active:
+
+```python
+engine = mockmesh.initialize()
+print(engine.active_providers)   # ["http", "aws", "azure", "kafka", "mongodb", "redis"]
+```
+
+---
+
+## Error Types
+
+```python
+from mockmesh import MockMeshError, InterceptError, UnknownOperationError
+
+# MockMeshError      -- base exception for all MockMesh errors
+# InterceptError     -- raised when an interceptor fails (in "error" fallback mode)
+#   .provider        -- e.g. "aws"
+#   .operation       -- e.g. "s3.GetObject"
+#   .cause           -- the original exception
+# UnknownOperationError -- raised for unrecognized operations
+```
 
 ---
 
 ## Logging
 
-```python
-mockmesh.initialize(console_log=True)                        # JSON format
-mockmesh.initialize(console_log=True, json_console=False)    # human-readable
-```
-
-Log file: `.mockmesh/logs/mockmesh.log`
-
----
-
-## Writing a Custom Plugin
+By default, MockMesh logs to `.mockmesh/logs/mockmesh.log` in JSON format. Nothing goes to stdout.
 
 ```python
-from mockmesh.plugins.base import BasePlugin
+# Enable console output for debugging
+mockmesh.initialize(console_log=True)
 
-class MyServiceInterceptor(BasePlugin):
-    name = "myservice"
-
-    def activate(self, config: dict, storage=None, **kwargs) -> None:
-        import myservice_sdk
-        self._original = myservice_sdk.Client.call
-        re = self.response_engine
-        def _mock(client_self, method, **kwargs):
-            rule = re.resolve_http(url=f"myservice://{method}", method="GET")
-            return rule.body or {"mocked": True}
-        myservice_sdk.Client.call = _mock
-        self._active = True
-
-    def deactivate(self) -> None:
-        import myservice_sdk
-        myservice_sdk.Client.call = self._original
-        self._active = False
+# Human-readable console output instead of JSON
+mockmesh.initialize(console_log=True, json_console=False)
 ```
 
 ---
 
-## Running the Sample App
+## Built-in Default Configuration (`_config`)
 
-```bash
-cd examples
-pip install mockmesh boto3 requests azure-storage-blob azure-cosmos \
-    azure-servicebus azure-keyvault-secrets azure-identity \
-    azure-mgmt-containerservice azure-mgmt-sql azure-mgmt-redis \
-    azure-mgmt-containerinstance pika
-python sample_app.py
+Every built-in default JSON file includes a standardized `_config` section that centralizes provider-specific values like account IDs, regions, and project IDs. These values are referenced throughout response bodies using `{_config.xxx}` placeholders, which are resolved automatically at load time.
+
+```json
+{
+  "_meta": { "provider": "aws", "version": "1.0.0", "format": "map" },
+  "_config": {
+    "account_id": "123456789012",
+    "region": "us-east-1",
+    "mock_uuid": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    "rds": { ... }
+  },
+  "s3": {
+    "GetObject": {
+      "ETag": "\"mock-etag\"",
+      "BucketArn": "arn:aws:s3:::{_config.account_id}:my-bucket"
+    }
+  }
+}
 ```
 
----
+### Provider `_config` sections
 
-## Installation
-
-**From PyPI (recommended):**
-
-```bash
-pip install mockmesh
-
-# With extras for specific services:
-pip install "mockmesh[aws]"
-pip install "mockmesh[azure]"
-pip install "mockmesh[aws,azure,kafka,rabbitmq]"   # everything
-```
-
-**From source:**
-
-```bash
-git clone https://github.com/your-org/mockmesh
-cd mockmesh
-pip install -e ".[dev]"
-```
-
-## Upgrading
-
-```bash
-pip install --upgrade mockmesh
-```
-
-If installing from a local zip, reinstall cleanly and clear cached bytecode:
-
-```bash
-pip uninstall mockmesh -y
-find /path/to/MockMesh -name "*.pyc" -delete
-find /path/to/MockMesh -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null || true
-cd /path/to/MockMesh
-pip install -e .
-```
-
-Verify the header shows `mockmesh v1.0.0` when running `sample_app.py`.
-
-## Publishing to PyPI
-
-```bash
-# Install publishing tools
-pip install build twine
-
-# Build source + wheel distributions
-python -m build
-
-# Upload to TestPyPI first
-twine upload --repository testpypi dist/*
-
-# Upload to PyPI
-twine upload dist/*
-```
-
-For automated releases, configure a `PYPI_API_TOKEN` secret in your CI and use:
-
-```yaml
-- name: Publish to PyPI
-  uses: pypa/gh-action-pypi-publish@release/v1
-  with:
-    password: ${{ secrets.PYPI_API_TOKEN }}
-```
-
----
-
-## Project Layout
-
-```
-mockmesh/
-├── interceptors/
-│   ├── loader.py             ← shared JSON loader + override merger
-│   ├── responses.py          ← shared AWS + Azure response primitives
-│   ├── aws/
-│   │   ├── __init__.py       ← re-exports AwsInterceptor
-│   │   ├── plugin.py         ← patch, dispatch, tier resolution
-│   │   ├── s3.py             ← S3 storage handler + body reader
-│   │   ├── dynamo.py         ← DynamoDB storage handler
-│   │   ├── sqs.py            ← SQS handler (JSON + form-encoded protocols)
-│   │   └── misc.py           ← SSM / SecretsManager / ElastiCache handlers
-│   ├── azure/
-│   │   ├── __init__.py       ← re-exports AzureInterceptor
-│   │   ├── plugin.py         ← patch, URL routing, auth mock
-│   │   ├── utils.py          ← shared helpers (_get_body, _enc, _safe_json)
-│   │   ├── blob.py           ← Blob Storage handler
-│   │   ├── cosmos.py         ← Cosmos DB handler
-│   │   ├── keyvault.py       ← Key Vault handler
-│   │   └── servicebus.py     ← Service Bus handler + mock AMQP client
-│   ├── http.py               ← HTTP / requests interceptor
-│   ├── kafka.py              ← Kafka producer/consumer interceptor
-│   └── rabbitmq.py           ← RabbitMQ pika interceptor
-├── defaults/
-│   ├── aws.json              ← built-in AWS response bodies
-│   ├── azure.json
-│   ├── http.json
-│   ├── kafka.json
-│   └── rabbitmq.json
-├── config/
-│   ├── loader.py
-│   └── resolver.py
-├── core/
-│   ├── engine.py
-│   ├── logger.py
-│   └── registry.py
-├── storage/
-│   ├── blob.py
-│   ├── cache.py
-│   ├── manager.py
-│   ├── nosql.py
-│   └── sql.py
-├── response/
-│   └── engine.py
-└── plugins/
-    └── base.py
-```
-
----
-
-## Version History
-
-| Version | Changes |
+| Provider | Key Config Values |
 |---|---|
-| **1.0.0** | First stable release. AWS + Azure interceptors reorganised into `interceptors/aws/` and `interceptors/azure/` subpackages. Full storage layer, 17 AWS services, Azure Blob/Cosmos/ServiceBus/KeyVault, SQS JSON protocol, 3-tier config override, structured logging. See [CHANGELOG.md](CHANGELOG.md) for the complete list. |
+| **AWS** | `account_id`, `region`, `mock_uuid`, `rds` (engine templates) |
+| **Azure** | `region`, `subscription_id`, `resource_group`, `vault_host`, `auth` (IMDS/token) |
+| **GCP** | `project_id`, `project_id_auth`, `project_number`, `auth` (metadata/OAuth2) |
+| **SQL** | `connection` (`default_database`, `default_host`, `autocommit`) |
+| **NoSQL** | `default_database` |
+| **HTTP** | `{}` (reserved) |
+| **Streaming** | `{}` (reserved) |
+
+When you provide folder-based overrides (`responses_path`), you can include your own `_config` section to override default values. For example, to change the AWS account ID and region across all responses:
+
+```json
+{
+  "_config": {
+    "account_id": "999888777666",
+    "region": "eu-west-1"
+  }
+}
+```
+
+---
+
+## License
+
+BSL-1.1 (Business Source License) -- free for non-commercial use, commercial license required for production. See [LICENSE](LICENSE) for details.

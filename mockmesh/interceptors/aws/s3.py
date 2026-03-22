@@ -5,70 +5,21 @@ import re
 from typing import TYPE_CHECKING, Optional
 from urllib.parse import urlparse
 
+from mockmesh.interceptors.common import parse_request_body
+
 if TYPE_CHECKING:
     from mockmesh.storage.manager import StorageManager
 
 
-def _decode_chunked(data: bytes) -> bytes:
-    if not data:
-        return data
-    first_crlf = data.find(b"\r\n")
-    if first_crlf <= 0 or first_crlf > 16:
-        return data
-    try:
-        int(data[:first_crlf], 16)
-    except ValueError:
-        return data
-    out, pos = bytearray(), 0
-    while pos < len(data):
-        crlf = data.find(b"\r\n", pos)
-        if crlf < 0:
-            break
-        try:
-            size = int(data[pos:crlf], 16)
-        except ValueError:
-            break
-        if size == 0:
-            break
-        start = crlf + 2
-        out.extend(data[start: start + size])
-        pos = start + size + 2
-    return bytes(out) if out else data
-
-
-def read_body(req: dict) -> bytes:
-    raw = req.get("body") if isinstance(req, dict) else req
-    if raw is None:
-        return b""
-    if isinstance(raw, (bytes, bytearray)):
-        return _decode_chunked(bytes(raw))
-    if isinstance(raw, str):
-        return raw.encode("utf-8")
-    if callable(getattr(raw, "read", None)):
-        try:
-            data = raw.read()
-            data = data if isinstance(data, bytes) else str(data).encode()
-            return _decode_chunked(data)
-        except Exception:
-            return b""
-    if hasattr(raw, "__iter__"):
-        try:
-            data = b"".join(
-                c if isinstance(c, (bytes, bytearray)) else str(c).encode()
-                for c in raw
-            )
-            return _decode_chunked(data)
-        except Exception:
-            return b""
-    return b""
+read_body = parse_request_body
 
 
 def _bucket_key(req: dict) -> tuple[str, str]:
     url = req.get("url", "")
     try:
-        p = urlparse(url)
+        p    = urlparse(url)
         host = p.hostname or ""
-        m = re.match(r"^(.+?)\.s3(?:\.[^.]+)*\.amazonaws\.com$", host)
+        m    = re.match(r"^(.+?)\.s3(?:\.[^.]+)*\.amazonaws\.com$", host)
         if m:
             return m.group(1), p.path.lstrip("/")
         parts = p.path.lstrip("/").split("/", 1)
@@ -107,8 +58,9 @@ def handle_s3(sm: "StorageManager", req: dict, operation: str) -> Optional[dict]
 
     if operation == "ListBuckets":
         buckets = [
-            {"Name": b, "CreationDate": "2024-01-01T00:00:00Z"}
+            {"Name": b.removeprefix("s3-"), "CreationDate": "2024-01-01T00:00:00Z"}
             for b in sm.blob.list_buckets()
+            if b.startswith("s3-")
         ]
         return {"Buckets": buckets, "Owner": {"DisplayName": "mock", "ID": "mock-id"}}
 

@@ -1,0 +1,106 @@
+{
+  "_meta": {
+    "provider": "sql",
+    "version": "1.0.0",
+    "format": "map"
+  },
+  "_config": {
+    "connection": {
+      "default_database": "mock",
+      "default_host": "localhost",
+      "autocommit": false
+    }
+  },
+  "engines": {
+    "mysql": {
+      "port": 3306,
+      "version": "8.0.35"
+    },
+    "mariadb": {
+      "port": 3306,
+      "version": "10.11.6"
+    },
+    "postgres": {
+      "port": 5432,
+      "version": "16.1"
+    },
+    "postgresql": {
+      "port": 5432,
+      "version": "16.1"
+    },
+    "oracle-ee": {
+      "port": 1521,
+      "version": "19.0.0.0.ru-2023-10.rur-2023-10.r1"
+    },
+    "oracle-se2": {
+      "port": 1521,
+      "version": "19.0.0.0.ru-2023-10.rur-2023-10.r1"
+    },
+    "sqlserver-ex": {
+      "port": 1433,
+      "version": "15.00.4335.1.v1"
+    },
+    "sqlserver-web": {
+      "port": 1433,
+      "version": "15.00.4335.1.v1"
+    },
+    "sqlserver-se": {
+      "port": 1433,
+      "version": "15.00.4335.1.v1"
+    },
+    "sqlserver-ee": {
+      "port": 1433,
+      "version": "15.00.4335.1.v1"
+    },
+    "aurora": {
+      "port": 3306,
+      "version": "5.7.mysql_aurora.2.11.4"
+    },
+    "aurora-mysql": {
+      "port": 3306,
+      "version": "8.0.mysql_aurora.3.05.2"
+    },
+    "aurora-postgresql": {
+      "port": 5432,
+      "version": "15.4"
+    }
+  },
+  "dsn_engine_map": {
+    "postgresql": "postgres",
+    "postgres": "postgres",
+    "mysql": "mysql",
+    "mariadb": "mariadb"
+  },
+  "operations": {
+    "select": {
+      "rows": [],
+      "rowcount": 0
+    },
+    "insert": {
+      "rowcount": 1,
+      "lastrowid": 1
+    },
+    "update": {
+      "rowcount": 0
+    },
+    "delete": {
+      "rowcount": 0
+    },
+    "create_table": {
+      "rowcount": 0
+    },
+    "drop_table": {
+      "rowcount": 0
+    },
+    "truncate": {
+      "rowcount": 0
+    },
+    "alter_table": {
+      "rowcount": 0
+    },
+    "callproc": {
+      "rowcount": 0,
+      "rows": []
+    }
+  }
+}

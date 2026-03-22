@@ -10,14 +10,18 @@ from mockmesh.core.logger import get_logger
 _DEFAULTS_DIR = Path(__file__).parent.parent / "defaults"
 
 _DEFAULT_FILES = {
-    "http":     _DEFAULTS_DIR / "http.json",
-    "aws":      _DEFAULTS_DIR / "aws.json",
-    "azure":    _DEFAULTS_DIR / "azure.json",
-    "kafka":    _DEFAULTS_DIR / "kafka.json",
-    "rabbitmq": _DEFAULTS_DIR / "rabbitmq.json",
+    "http":      _DEFAULTS_DIR / "http.json",
+    "aws":       _DEFAULTS_DIR / "aws.json",
+    "azure":     _DEFAULTS_DIR / "azure.json",
+    "gcp":       _DEFAULTS_DIR / "gcp.json",
+    "streaming": _DEFAULTS_DIR / "streaming.json",
 }
 
-_RULES_SECTIONS = ("http", "aws", "azure", "kafka", "rabbitmq")
+_RULES_SECTIONS = ("http", "aws", "azure", "gcp", "kafka", "rabbitmq")
+
+
+def _tag(rules: List[dict], tier: str) -> List[dict]:
+    return [dict(r, _tier=tier) for r in rules]
 
 
 class ConfigLoader:
@@ -35,11 +39,12 @@ class ConfigLoader:
         folder_rules  = self._load_folder_rules()
         user_rules    = self._load_user() if self.user_config_path else {}
 
-        merged_defaults: Dict[str, List[dict]] = {}
+        merged: Dict[str, List[dict]] = {}
         for section in _RULES_SECTIONS:
-            base    = default_rules.get(section, [])
-            folder  = folder_rules.get(section, [])
-            merged_defaults[section] = folder + base
+            u = _tag(user_rules.get(section, []),    "user")
+            f = _tag(folder_rules.get(section, []),  "user")
+            d = _tag(default_rules.get(section, []), "default")
+            merged[section] = u + f + d
 
         self._log.info(
             "ConfigLoader ready",
@@ -51,7 +56,7 @@ class ConfigLoader:
                 "mm_responses_folder": str(self._responses_folder or "none"),
             },
         )
-        return ConfigResolver(user_rules=user_rules, default_rules=merged_defaults)
+        return ConfigResolver(rules=merged)
 
     def load_flat(self) -> dict:
         merged: dict = {}
@@ -69,6 +74,8 @@ class ConfigLoader:
                 merged[section] = {"rules": list(rules)}
         return merged
 
+    # ------------------------------------------------------------------
+
     def _load_defaults(self) -> Dict[str, List[dict]]:
         result: Dict[str, List[dict]] = {}
         for section, path in _DEFAULT_FILES.items():
@@ -76,9 +83,17 @@ class ConfigLoader:
                 continue
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
-                result[section] = data.get("rules", [])
-                self._log.debug("Loaded default config section",
-                                extra={"mm_section": section, "mm_rules": len(result[section])})
+                if section == "streaming":
+                    for sub in ("kafka", "rabbitmq"):
+                        sub_data = data.get(sub, {})
+                        rules = sub_data.get("rules", [])
+                        result[sub] = rules
+                        self._log.debug("Loaded default config section",
+                                        extra={"mm_section": sub, "mm_rules": len(rules)})
+                else:
+                    result[section] = data.get("rules", [])
+                    self._log.debug("Loaded default config section",
+                                    extra={"mm_section": section, "mm_rules": len(result[section])})
             except json.JSONDecodeError as exc:
                 self._log.error("Malformed default config – section skipped",
                                 extra={"mm_section": section, "mm_error": str(exc)})
@@ -93,7 +108,7 @@ class ConfigLoader:
             if not p.is_file():
                 continue
             try:
-                data = json.loads(p.read_text(encoding="utf-8"))
+                data  = json.loads(p.read_text(encoding="utf-8"))
                 rules = data.get("rules", [])
                 if rules:
                     result[section] = rules

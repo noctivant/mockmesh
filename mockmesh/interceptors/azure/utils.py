@@ -1,7 +1,27 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
+
+
+class MockAzureCredential:
+
+    _TOKEN = "mock-azure-bearer-token"
+
+    class _Token:
+        def __init__(self, token: str) -> None:
+            self.token      = token
+            self.expires_on = int(time.time()) + 3600
+
+    def get_token(self, *scopes: str, **kwargs: Any) -> "_Token":
+        return self._Token(self._TOKEN)
+
+    def get_token_info(self, *scopes: str, **kwargs: Any) -> "_Token":
+        return self._Token(self._TOKEN)
+
+    def close(self) -> None:
+        pass
 
 
 def _get_body(request: Any) -> bytes:

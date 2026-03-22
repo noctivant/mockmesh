@@ -1,0 +1,331 @@
+{
+  "_meta": {
+    "provider": "gcp",
+    "version": "1.0.0",
+    "format": "map"
+  },
+  "_config": {
+    "project_id": "mock-project",
+    "project_id_auth": "mock-project-id",
+    "project_number": "123456789012",
+    "auth": {
+      "hosts": [
+        "oauth2.googleapis.com",
+        "accounts.google.com",
+        "metadata.google.internal",
+        "iamcredentials.googleapis.com"
+      ],
+      "metadata_host": "metadata.google.internal",
+      "token_paths": [
+        "/computeMetadata/v1/instance/service-accounts/default/token",
+        "/computeMetadata/v1/instance/service-accounts/"
+      ],
+      "token": {
+        "access_token": "mock-gcp-access-token-ya29.mock",
+        "token_type": "Bearer",
+        "expires_in": 3600
+      },
+      "project_info": {
+        "projectId": "{_config.project_id_auth}",
+        "projectNumber": "{_config.project_number}",
+        "name": "projects/{_config.project_id_auth}"
+      },
+      "instance_info": {
+        "id": "mock-instance-id",
+        "name": "mock-instance",
+        "zone": "projects/{_config.project_id_auth}/zones/us-central1-a",
+        "machineType": "projects/{_config.project_id_auth}/machineTypes/n1-standard-1",
+        "serviceAccounts": {
+          "default": {
+            "email": "mock-sa@{_config.project_id_auth}.iam.gserviceaccount.com",
+            "scopes": ["https://www.googleapis.com/auth/cloud-platform"]
+          }
+        }
+      }
+    }
+  },
+  "storage": {
+    "insert": {
+      "kind": "storage#object",
+      "id": "mock-bucket/mock-object/mock-generation",
+      "name": "mock-object",
+      "bucket": "mock-bucket",
+      "contentType": "application/octet-stream",
+      "size": "0",
+      "etag": "mock-etag",
+      "generation": "1704067200000000",
+      "metageneration": "1",
+      "timeCreated": "2024-01-01T00:00:00.000Z",
+      "updated": "2024-01-01T00:00:00.000Z",
+      "selfLink": "https://www.googleapis.com/storage/v1/b/mock-bucket/o/mock-object",
+      "mediaLink": "https://storage.googleapis.com/download/storage/v1/b/mock-bucket/o/mock-object?alt=media"
+    },
+    "get": {
+      "kind": "storage#object",
+      "id": "mock-bucket/mock-object/mock-generation",
+      "name": "mock-object",
+      "bucket": "mock-bucket",
+      "contentType": "application/octet-stream",
+      "size": "0",
+      "etag": "mock-etag"
+    },
+    "delete": {},
+    "list": {
+      "kind": "storage#objects",
+      "items": [],
+      "nextPageToken": null
+    },
+    "buckets_insert": {
+      "kind": "storage#bucket",
+      "id": "mock-bucket",
+      "name": "mock-bucket",
+      "location": "US",
+      "storageClass": "STANDARD",
+      "timeCreated": "2024-01-01T00:00:00.000Z"
+    },
+    "buckets_get": {
+      "kind": "storage#bucket",
+      "id": "mock-bucket",
+      "name": "mock-bucket",
+      "location": "US",
+      "storageClass": "STANDARD"
+    },
+    "buckets_list": {
+      "kind": "storage#buckets",
+      "items": []
+    },
+    "buckets_delete": {}
+  },
+  "firestore": {
+    "createDocument": {
+      "name": "projects/{_config.project_id}/databases/(default)/documents/mock-collection/mock-doc",
+      "fields": {},
+      "createTime": "2024-01-01T00:00:00.000000Z",
+      "updateTime": "2024-01-01T00:00:00.000000Z"
+    },
+    "getDocument": {
+      "name": "projects/{_config.project_id}/databases/(default)/documents/mock-collection/mock-doc",
+      "fields": {},
+      "createTime": "2024-01-01T00:00:00.000000Z",
+      "updateTime": "2024-01-01T00:00:00.000000Z"
+    },
+    "updateDocument": {
+      "name": "projects/{_config.project_id}/databases/(default)/documents/mock-collection/mock-doc",
+      "fields": {},
+      "createTime": "2024-01-01T00:00:00.000000Z",
+      "updateTime": "2024-01-01T00:00:00.000000Z"
+    },
+    "deleteDocument": {},
+    "listDocuments": { "documents": [], "nextPageToken": null },
+    "runQuery": { "documents": [] },
+    "batchWrite": { "writeResults": [], "status": [] },
+    "beginTransaction": { "transaction": "mock-transaction-id" },
+    "commit": {
+      "writeResults": [],
+      "commitTime": "2024-01-01T00:00:00.000000Z"
+    },
+    "rollback": {}
+  },
+  "pubsub": {
+    "topics_create": {
+      "name": "projects/{_config.project_id}/topics/mock-topic",
+      "kmsKeyName": "",
+      "messageRetentionDuration": "604800s"
+    },
+    "topics_delete": {},
+    "topics_get": { "name": "projects/{_config.project_id}/topics/mock-topic" },
+    "topics_list": { "topics": [] },
+    "topics_publish": { "messageIds": ["mock-message-id-001"] },
+    "subscriptions_create": {
+      "name": "projects/{_config.project_id}/subscriptions/mock-sub",
+      "topic": "projects/{_config.project_id}/topics/mock-topic",
+      "pushConfig": {},
+      "ackDeadlineSeconds": 10,
+      "messageRetentionDuration": "604800s"
+    },
+    "subscriptions_delete": {},
+    "subscriptions_get": {
+      "name": "projects/{_config.project_id}/subscriptions/mock-sub",
+      "topic": "projects/{_config.project_id}/topics/mock-topic",
+      "ackDeadlineSeconds": 10
+    },
+    "subscriptions_list": { "subscriptions": [] },
+    "subscriptions_pull": { "receivedMessages": [] },
+    "subscriptions_acknowledge": {},
+    "subscriptions_modifyAckDeadline": {}
+  },
+  "secretmanager": {
+    "projects_secrets_create": {
+      "name": "projects/{_config.project_id}/secrets/mock-secret",
+      "replication": { "automatic": {} },
+      "createTime": "2024-01-01T00:00:00.000000Z"
+    },
+    "projects_secrets_delete": {},
+    "projects_secrets_get": {
+      "name": "projects/{_config.project_id}/secrets/mock-secret",
+      "replication": { "automatic": {} },
+      "createTime": "2024-01-01T00:00:00.000000Z"
+    },
+    "projects_secrets_list": { "secrets": [], "totalSize": 0 },
+    "projects_secrets_versions_add": {
+      "name": "projects/{_config.project_id}/secrets/mock-secret/versions/1",
+      "createTime": "2024-01-01T00:00:00.000000Z",
+      "state": "ENABLED"
+    },
+    "projects_secrets_versions_access": {
+      "name": "projects/{_config.project_id}/secrets/mock-secret/versions/latest",
+      "payload": { "data": "bW9jay1zZWNyZXQtdmFsdWU=", "dataCrc32c": "mock-crc" }
+    },
+    "projects_secrets_versions_get": {
+      "name": "projects/{_config.project_id}/secrets/mock-secret/versions/1",
+      "createTime": "2024-01-01T00:00:00.000000Z",
+      "state": "ENABLED"
+    },
+    "projects_secrets_versions_list": { "versions": [], "totalSize": 0 },
+    "projects_secrets_versions_disable": {
+      "name": "projects/{_config.project_id}/secrets/mock-secret/versions/1",
+      "state": "DISABLED"
+    },
+    "projects_secrets_versions_destroy": {
+      "name": "projects/{_config.project_id}/secrets/mock-secret/versions/1",
+      "state": "DESTROYED"
+    }
+  },
+  "bigquery": {
+    "datasets_insert": {
+      "kind": "bigquery#dataset",
+      "id": "{_config.project_id}:mock-dataset",
+      "datasetReference": { "projectId": "{_config.project_id}", "datasetId": "mock-dataset" },
+      "location": "US"
+    },
+    "datasets_get": {
+      "kind": "bigquery#dataset",
+      "id": "{_config.project_id}:mock-dataset",
+      "datasetReference": { "projectId": "{_config.project_id}", "datasetId": "mock-dataset" }
+    },
+    "datasets_list": { "kind": "bigquery#datasetList", "datasets": [] },
+    "datasets_delete": {},
+    "tables_insert": {
+      "kind": "bigquery#table",
+      "id": "{_config.project_id}:mock-dataset.mock-table",
+      "tableReference": {
+        "projectId": "{_config.project_id}",
+        "datasetId": "mock-dataset",
+        "tableId": "mock-table"
+      },
+      "schema": { "fields": [] },
+      "numRows": "0",
+      "numBytes": "0"
+    },
+    "tables_get": {
+      "kind": "bigquery#table",
+      "id": "{_config.project_id}:mock-dataset.mock-table",
+      "numRows": "0",
+      "numBytes": "0"
+    },
+    "tables_list": { "kind": "bigquery#tableList", "tables": [] },
+    "tables_delete": {},
+    "tabledata_insertAll": { "kind": "bigquery#tableDataInsertAllResponse" },
+    "jobs_insert": {
+      "kind": "bigquery#job",
+      "id": "{_config.project_id}:mock-job-id",
+      "status": { "state": "DONE" },
+      "configuration": { "jobType": "QUERY" }
+    },
+    "jobs_get": {
+      "kind": "bigquery#job",
+      "id": "{_config.project_id}:mock-job-id",
+      "status": { "state": "DONE", "errors": [] },
+      "statistics": { "creationTime": "1704067200000", "endTime": "1704067201000" }
+    },
+    "jobs_getQueryResults": {
+      "kind": "bigquery#queryResponse",
+      "schema": { "fields": [] },
+      "rows": [],
+      "totalRows": "0",
+      "jobComplete": true
+    }
+  },
+  "spanner": {
+    "instances_create": {
+      "name": "projects/{_config.project_id}/instances/mock-instance",
+      "config": "projects/{_config.project_id}/instanceConfigs/regional-us-central1",
+      "displayName": "Mock Instance",
+      "nodeCount": 1,
+      "state": "READY"
+    },
+    "instances_get": {
+      "name": "projects/{_config.project_id}/instances/mock-instance",
+      "displayName": "Mock Instance",
+      "state": "READY",
+      "nodeCount": 1
+    },
+    "instances_list": { "instances": [] },
+    "instances_delete": {},
+    "databases_create": {
+      "name": "projects/{_config.project_id}/instances/mock-instance/databases/mock-db",
+      "state": "READY"
+    },
+    "databases_get": {
+      "name": "projects/{_config.project_id}/instances/mock-instance/databases/mock-db",
+      "state": "READY"
+    },
+    "databases_list": { "databases": [] },
+    "sessions_create": {
+      "name": "projects/{_config.project_id}/instances/mock-instance/databases/mock-db/sessions/mock-session"
+    },
+    "sessions_executeSql": {
+      "metadata": { "rowType": { "fields": [] } },
+      "rows": []
+    },
+    "sessions_read": {
+      "metadata": { "rowType": { "fields": [] } },
+      "rows": []
+    },
+    "sessions_commit": { "commitTimestamp": "2024-01-01T00:00:00.000000000Z" },
+    "sessions_rollback": {}
+  },
+  "gke": {
+    "clusters_create": {
+      "name": "mock-operation",
+      "operationType": "CREATE_CLUSTER",
+      "status": "DONE",
+      "targetLink": "https://container.googleapis.com/v1/projects/{_config.project_id}/zones/us-central1-a/clusters/mock-cluster"
+    },
+    "clusters_get": {
+      "name": "mock-cluster",
+      "status": "RUNNING",
+      "location": "us-central1-a",
+      "currentMasterVersion": "1.28.3-gke.1000000",
+      "currentNodeCount": 3,
+      "endpoint": "mock.container.googleapis.com"
+    },
+    "clusters_list": { "clusters": [] },
+    "clusters_delete": {
+      "name": "mock-operation",
+      "operationType": "DELETE_CLUSTER",
+      "status": "DONE"
+    }
+  },
+  "cloudrun": {
+    "services_create": {
+      "apiVersion": "serving.knative.dev/v1",
+      "kind": "Service",
+      "metadata": { "name": "mock-service", "namespace": "{_config.project_id}" },
+      "status": {
+        "observedGeneration": 1,
+        "conditions": [{ "type": "Ready", "status": "True" }],
+        "url": "https://mock-service-abcdefgh-uc.a.run.app"
+      }
+    },
+    "services_get": {
+      "metadata": { "name": "mock-service" },
+      "status": {
+        "url": "https://mock-service-abcdefgh-uc.a.run.app",
+        "conditions": [{ "type": "Ready", "status": "True" }]
+      }
+    },
+    "services_list": { "items": [] },
+    "services_delete": {}
+  }
+}

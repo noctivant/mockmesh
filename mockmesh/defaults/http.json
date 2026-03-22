@@ -1,6 +1,13 @@
 {
+  "_meta": {
+    "provider": "http",
+    "version": "1.0.0",
+    "format": "rules"
+  },
+  "_config": {},
   "rules": [
     {
+      "description": "GET /v1/users — default user listing",
       "match": { "url": "*/v1/users*", "method": "GET" },
       "response": {
         "status": 200,
@@ -9,6 +16,7 @@
       }
     },
     {
+      "description": "POST /v1/users — create user",
       "match": { "url": "*/v1/users*", "method": "POST" },
       "response": {
         "status": 201,
@@ -17,6 +25,7 @@
       }
     },
     {
+      "description": "PUT /v1/users — update user",
       "match": { "url": "*/v1/users*", "method": "PUT" },
       "response": {
         "status": 200,
@@ -25,6 +34,7 @@
       }
     },
     {
+      "description": "DELETE /v1/users — delete user",
       "match": { "url": "*/v1/users*", "method": "DELETE" },
       "response": {
         "status": 204,
@@ -33,6 +43,7 @@
       }
     },
     {
+      "description": "GET /metrics — application metrics",
       "match": { "url": "*/metrics*", "method": "GET" },
       "response": {
         "status": 200,
@@ -41,6 +52,7 @@
       }
     },
     {
+      "description": "GET /health — health check",
       "match": { "url": "*/health*", "method": "GET" },
       "response": {
         "status": 200,
@@ -49,6 +61,7 @@
       }
     },
     {
+      "description": "POST /payments — payment processing",
       "match": { "url": "*/payments*", "method": "POST" },
       "response": {
         "status": 200,
@@ -57,6 +70,7 @@
       }
     },
     {
+      "description": "Catch-all GET",
       "match": { "url": "*", "method": "GET" },
       "response": {
         "status": 200,
@@ -65,6 +79,7 @@
       }
     },
     {
+      "description": "Catch-all POST",
       "match": { "url": "*", "method": "POST" },
       "response": {
         "status": 201,
@@ -73,6 +88,7 @@
       }
     },
     {
+      "description": "Catch-all PUT",
       "match": { "url": "*", "method": "PUT" },
       "response": {
         "status": 200,
@@ -81,6 +97,7 @@
       }
     },
     {
+      "description": "Catch-all PATCH",
       "match": { "url": "*", "method": "PATCH" },
       "response": {
         "status": 200,
@@ -89,6 +106,7 @@
       }
     },
     {
+      "description": "Catch-all DELETE",
       "match": { "url": "*", "method": "DELETE" },
       "response": {
         "status": 204,

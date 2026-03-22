@@ -21,14 +21,14 @@ def handle_blob(
         ct     = dict(getattr(request, "headers", {})).get("Content-Type", "application/octet-stream")
         stored = sm.az_blob_put(container, blob_path, raw, ct)
         status  = tpl.get("PUT", {}).get("status", 201)
-        headers = dict(tpl.get("PUT", {}).get("_headers", {}))
+        headers = dict(tpl.get("PUT", {}).get("headers", {}))
         headers["ETag"] = stored.get("ETag", '"mock"')
         return FakeAzureResponse(status, headers, b"")
 
     if method == "GET" and blob_path:
         obj = sm.az_blob_get(container, blob_path)
         if obj:
-            hdr_tpl = {k: v for k, v in tpl.get("GET_headers", {}).items() if k != "_comment"}
+            hdr_tpl = dict(tpl.get("GET_headers", {}))
             headers = {
                 **hdr_tpl,
                 "Content-Type":   obj.get("ContentType", hdr_tpl.get("Content-Type", "application/octet-stream")),
@@ -38,9 +38,9 @@ def handle_blob(
             return FakeAzureResponse(tpl.get("GET", {}).get("status", 200), headers, obj["Body"])
 
     if method == "GET" and not blob_path:
-        items    = sm.blob.list_objects(container, "")
+        items    = sm.blob.list_objects(sm._az_container(container), "")
         list_tpl = dict(tpl.get("GET_list", {"value": [], "nextLink": None}))
-        item_tpl = {k: v for k, v in tpl.get("item_shape", {}).items() if k != "_comment"}
+        item_tpl = dict(tpl.get("item_shape", {}))
         list_tpl["value"] = [
             {**item_tpl,
              "name": o.get("Key", o.get("key", "?")),

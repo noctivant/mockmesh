@@ -1,34 +1,3 @@
-"""
-mockmesh.storage.nosql
-~~~~~~~~~~~~~~~~~~~~~~
-File-based NoSQL storage that mimics document stores such as DynamoDB and
-Azure Cosmos DB.
-
-Layout inside ``.mockmesh/``::
-
-    .mockmesh/
-    └── nosql/
-        ├── <collection-1>.json        # one JSON file per collection
-        ├── <collection-2>.json
-        └── …
-
-Each file is a JSON object keyed by document ID::
-
-    {
-      "doc-id-001": { … document … },
-      "doc-id-002": { … document … }
-    }
-
-Design notes
-------------
-* Zero extra dependencies – uses ``json`` and ``pathlib`` only.
-* Files are read-modify-write; a per-collection file lock prevents corruption
-  under concurrent writes from the same process.
-* The ``query()`` method supports equality and ``$gt`` / ``$lt`` operators
-  using a lightweight filter DSL.
-* ``atomic_write`` uses a temp-file + rename pattern to prevent partial writes.
-"""
-
 from __future__ import annotations
 
 import json
@@ -40,16 +9,34 @@ from typing import Any, Dict, List, Optional
 
 from mockmesh.core.logger import get_logger
 from mockmesh.storage.base import BaseStorage
+from mockmesh.storage.utils import route_subdir, sanitize_name
 
 _log = get_logger("storage.nosql")
 
 
-class NoSQLStorage(BaseStorage):
-    """JSON-file-based document storage backend.
+_NOSQL_ROUTES: List[tuple] = [
+    ("dynamodb--", "aws"),
+    ("sqs_", "aws"),
+    ("ssm_", "aws"),
+    ("secretsmanager", "aws"),
+    ("rds_", "aws"),
+    ("kv_", "azure"),
+    ("sb_", "azure"),
+    ("azq_", "azure"),
+    ("aztbl_", "azure"),
+    ("eh_", "azure"),
+    ("azappconfig", "azure"),
+    ("cosmos--", "azure"),
+    ("gcp_", "gcp"),
+    ("fs_", "gcp"),
+    ("pubsub_", "gcp"),
+    ("mongo--", "mongodb"),
+    ("redis_", "redis"),
+    ("sql_table", "sql"),
+]
 
-    Args:
-        root: ``.mockmesh/`` workspace root.
-    """
+
+class NoSQLStorage(BaseStorage):
 
     backend_type = "nosql"
 
@@ -72,8 +59,16 @@ class NoSQLStorage(BaseStorage):
     # Internal helpers
     # ------------------------------------------------------------------
 
+    def _route_subdir(self, collection: str) -> str:
+        return route_subdir(collection, _NOSQL_ROUTES)
+
     def _collection_path(self, collection: str) -> Path:
-        safe = "".join(c if c.isalnum() or c in ("_", "-") else "_" for c in collection)
+        safe = sanitize_name(collection)
+        subdir = self._route_subdir(collection)
+        if subdir:
+            target = self._store_dir / subdir
+            target.mkdir(parents=True, exist_ok=True)
+            return target / f"{safe}.json"
         return self._store_dir / f"{safe}.json"
 
     def _lock_for(self, collection: str) -> threading.Lock:
@@ -93,7 +88,6 @@ class NoSQLStorage(BaseStorage):
 
     def _write(self, collection: str, data: Dict[str, Any]) -> None:
         path = self._collection_path(collection)
-        # Atomic write: write to temp file then rename
         fd, tmp = tempfile.mkstemp(dir=str(self._store_dir), suffix=".tmp")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -140,13 +134,6 @@ class NoSQLStorage(BaseStorage):
         ]
 
     def query(self, collection: str, **filters: Any) -> List[Dict[str, Any]]:
-        """Query documents using equality or ``$gt``/``$lt`` predicates.
-
-        Usage::
-
-            nosql.query("orders", status="pending")
-            nosql.query("orders", amount={"$gt": 100})
-        """
         all_records = self.list(collection)
         if not filters:
             return all_records
@@ -163,26 +150,10 @@ class NoSQLStorage(BaseStorage):
     # ------------------------------------------------------------------
 
     def list_collections(self) -> List[str]:
-        """Return names of all collections currently persisted."""
-        return [p.stem for p in self._store_dir.glob("*.json")]
-
-    def drop_collection(self, collection: str) -> None:
-        """Delete a collection file entirely."""
-        path = self._collection_path(collection)
-        if path.exists():
-            path.unlink()
-            _log.info("NoSQL collection dropped", extra={"mm_collection": collection})
+        return [p.stem for p in self._store_dir.rglob("*.json")]
 
 
 def _matches_filter(field_value: Any, predicate: Any) -> bool:
-    """Return True if *field_value* satisfies *predicate*.
-
-    Supports:
-    * Equality:  ``predicate`` is a scalar.
-    * ``$gt``:   ``predicate`` is ``{"$gt": value}``.
-    * ``$lt``:   ``predicate`` is ``{"$lt": value}``.
-    * ``$in``:   ``predicate`` is ``{"$in": [val1, val2, …]}``.
-    """
     if isinstance(predicate, dict):
         if "$gt" in predicate:
             return field_value is not None and field_value > predicate["$gt"]

@@ -1,25 +1,18 @@
 from __future__ import annotations
 
-import json
 from typing import TYPE_CHECKING, Optional
 
-from mockmesh.interceptors.aws.s3 import read_body
+from mockmesh.interceptors.common import parse_json_body
 
 if TYPE_CHECKING:
     from mockmesh.storage.manager import StorageManager
 
 
-def _dynamo_body(req: dict) -> dict:
-    try:
-        return json.loads(read_body(req))
-    except Exception:
-        return {}
-
-
 def handle_dynamodb(sm: "StorageManager", req: dict, operation: str) -> Optional[dict]:
+    import json
     from mockmesh.storage.manager import apply_update_expression  # noqa: F401
 
-    bd    = _dynamo_body(req)
+    bd    = parse_json_body(req)
     table = bd.get("TableName", "unknown")
 
     if operation == "PutItem":
@@ -95,7 +88,7 @@ def handle_dynamodb(sm: "StorageManager", req: dict, operation: str) -> Optional
         return {"Responses": responses}
 
     if operation == "DescribeTable":
-        items = sm.nosql.list(table)
+        items = sm.nosql.list(f"dynamodb--{table}")
         return {
             "Table": {
                 "TableName":   table,
@@ -105,7 +98,7 @@ def handle_dynamodb(sm: "StorageManager", req: dict, operation: str) -> Optional
                     len(json.dumps(r.get("value", {}))) for r in items
                 ),
                 "ProvisionedThroughput": {
-                    "ReadCapacityUnits": 5,
+                    "ReadCapacityUnits":  5,
                     "WriteCapacityUnits": 5,
                 },
             }

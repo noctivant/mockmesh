@@ -1,47 +1,13 @@
-"""
-mockmesh.storage.blob
-~~~~~~~~~~~~~~~~~~~~~
-Local filesystem-backed blob/object storage.
-
-Mimics the behaviour of AWS S3, Azure Blob Storage, and similar object stores.
-
-Layout inside ``.mockmesh/``::
-
-    .mockmesh/
-    └── blob/
-        ├── <bucket-or-container>/
-        │   ├── <object-key>            # raw file content
-        │   ├── <prefix>/<object-key>   # supports key hierarchies
-        │   └── …
-        └── …
-
-Metadata (content-type, size, e-tag, custom headers) is persisted as a
-sidecar JSON file alongside each object::
-
-    .mockmesh/blob/<bucket>/<key>.mockmesh-meta.json
-
-Design notes
-------------
-* Pure standard-library – no extra dependencies.
-* Key hierarchies (``"images/2024/photo.jpg"``) are mapped directly to
-  subdirectory paths, matching how most SDKs treat object keys.
-* E-tags are derived from the file's SHA-256 so they change when content
-  changes, matching real S3 behaviour.
-* A ``stream_read`` generator is provided for interceptors that need to
-  return streaming responses (e.g. ``GetObject`` body).
-"""
-
 from __future__ import annotations
 
 import hashlib
 import json
-import os
-from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Generator, List, Optional
+from typing import Any, Dict, List, Optional
 
 from mockmesh.core.logger import get_logger
 from mockmesh.storage.base import BaseStorage
+from mockmesh.storage.utils import route_subdir, utc_now
 
 _log = get_logger("storage.blob")
 _META_SUFFIX = ".mockmesh-meta.json"
@@ -51,16 +17,14 @@ def _etag(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()[:32]
 
 
-def _now() -> str:
-    return datetime.now(tz=timezone.utc).isoformat()
+_BLOB_ROUTES: list = [
+    ("s3-", "aws"),
+    ("gcs-", "gcp"),
+    ("az-", "azure"),
+]
 
 
 class BlobStorage(BaseStorage):
-    """Local filesystem blob / object storage backend.
-
-    Args:
-        root: ``.mockmesh/`` workspace root.
-    """
 
     backend_type = "blob"
 
@@ -81,10 +45,17 @@ class BlobStorage(BaseStorage):
     # Path helpers
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _route_subdir(bucket: str) -> str:
+        return route_subdir(bucket, _BLOB_ROUTES)
+
     def _object_path(self, bucket: str, key: str) -> Path:
-        """Resolve the local path for *bucket*/*key*."""
-        # Normalise key: remove leading slashes, allow sub-paths
         safe_key = key.lstrip("/")
+        subdir = self._route_subdir(bucket)
+        if subdir:
+            target = self._blob_root / subdir
+            target.mkdir(parents=True, exist_ok=True)
+            return target / bucket / safe_key
         return self._blob_root / bucket / safe_key
 
     def _meta_path(self, obj_path: Path) -> Path:
@@ -102,18 +73,6 @@ class BlobStorage(BaseStorage):
         content_type: str = "application/octet-stream",
         metadata: Optional[Dict[str, str]] = None,
     ) -> Dict[str, Any]:
-        """Store *data* as an object at *bucket*/*key*.
-
-        Args:
-            bucket:       Bucket / container name.
-            key:          Object key (may contain ``/`` for hierarchy).
-            data:         Raw bytes to store.
-            content_type: MIME type.
-            metadata:     Optional user-defined string metadata.
-
-        Returns:
-            Dict with ``ETag``, ``size``, ``key``, ``bucket``.
-        """
         obj_path = self._object_path(bucket, key)
         obj_path.parent.mkdir(parents=True, exist_ok=True)
         obj_path.write_bytes(data)
@@ -125,7 +84,7 @@ class BlobStorage(BaseStorage):
             "size":         len(data),
             "content_type": content_type,
             "etag":         tag,
-            "last_modified": _now(),
+            "last_modified": utc_now(),
             "metadata":     metadata or {},
         }
         self._meta_path(obj_path).write_text(json.dumps(meta, indent=2), encoding="utf-8")
@@ -133,12 +92,6 @@ class BlobStorage(BaseStorage):
         return {"ETag": f'"{tag}"', "size": len(data), "key": key, "bucket": bucket}
 
     def get_object(self, bucket: str, key: str) -> Optional[Dict[str, Any]]:
-        """Retrieve an object from *bucket*/*key*.
-
-        Returns:
-            Dict with ``Body`` (bytes), ``ContentType``, ``ContentLength``,
-            ``ETag``, ``LastModified``, ``Metadata`` — or ``None`` if not found.
-        """
         obj_path = self._object_path(bucket, key)
         if not obj_path.exists() or obj_path.name.endswith(_META_SUFFIX):
             return None
@@ -150,12 +103,11 @@ class BlobStorage(BaseStorage):
             "ContentType":   meta.get("content_type", "application/octet-stream"),
             "ContentLength": len(data),
             "ETag":          f"\"{meta.get('etag', _etag(data))}\"",
-            "LastModified":  meta.get("last_modified", _now()),
+            "LastModified":  meta.get("last_modified", utc_now()),
             "Metadata":      meta.get("metadata", {}),
         }
 
     def delete_object(self, bucket: str, key: str) -> bool:
-        """Delete an object. Returns True if it existed."""
         obj_path = self._object_path(bucket, key)
         if not obj_path.exists():
             return False
@@ -167,12 +119,8 @@ class BlobStorage(BaseStorage):
         return True
 
     def list_objects(self, bucket: str, prefix: str = "") -> List[Dict[str, Any]]:
-        """List objects in *bucket*, optionally filtered by *prefix*.
-
-        Returns:
-            List of dicts with ``Key``, ``Size``, ``ETag``, ``LastModified``.
-        """
-        bucket_dir = self._blob_root / bucket
+        subdir = self._route_subdir(bucket)
+        bucket_dir = (self._blob_root / subdir / bucket) if subdir else (self._blob_root / bucket)
         if not bucket_dir.exists():
             return []
         objects = []
@@ -191,65 +139,33 @@ class BlobStorage(BaseStorage):
             })
         return objects
 
-    def object_exists(self, bucket: str, key: str) -> bool:
-        return self._object_path(bucket, key).exists()
-
-    def stream_read(self, bucket: str, key: str, chunk_size: int = 8192) -> Generator[bytes, None, None]:
-        """Yield chunks of the object body.
-
-        Args:
-            bucket:     Bucket name.
-            key:        Object key.
-            chunk_size: Read chunk size in bytes.
-
-        Yields:
-            Successive byte chunks.
-        """
-        obj_path = self._object_path(bucket, key)
-        if not obj_path.exists():
-            return
-        with obj_path.open("rb") as f:
-            while True:
-                chunk = f.read(chunk_size)
-                if not chunk:
-                    break
-                yield chunk
-
     # ------------------------------------------------------------------
     # Bucket management
     # ------------------------------------------------------------------
 
-    def create_bucket(self, bucket: str) -> None:
-        (self._blob_root / bucket).mkdir(parents=True, exist_ok=True)
-        _log.info("Blob bucket created", extra={"mm_bucket": bucket})
-
-    def delete_bucket(self, bucket: str, force: bool = False) -> bool:
-        bucket_dir = self._blob_root / bucket
-        if not bucket_dir.exists():
-            return False
-        if force:
-            import shutil
-            shutil.rmtree(str(bucket_dir))
-        else:
-            bucket_dir.rmdir()  # raises OSError if non-empty
-        return True
-
     def list_buckets(self) -> List[str]:
         if not self._blob_root.exists():
             return []
-        return [d.name for d in self._blob_root.iterdir() if d.is_dir()]
+        buckets = []
+        provider_dirs = {subdir for _, subdir in _BLOB_ROUTES}
+        for d in self._blob_root.iterdir():
+            if not d.is_dir():
+                continue
+            if d.name in provider_dirs:
+                buckets.extend(sd.name for sd in d.iterdir() if sd.is_dir())
+            else:
+                buckets.append(d.name)
+        return buckets
 
     # ------------------------------------------------------------------
-    # BaseStorage CRUD bridge (allows StorageManager to treat all backends uniformly)
+    # BaseStorage CRUD bridge
     # ------------------------------------------------------------------
 
     def put(self, collection: str, key: str, value: Dict[str, Any]) -> None:
-        """Bridge: store *value* as a JSON blob in *collection* bucket."""
         data = json.dumps(value).encode("utf-8")
         self.put_object(collection, key, data, content_type="application/json")
 
     def get(self, collection: str, key: str) -> Optional[Dict[str, Any]]:
-        """Bridge: retrieve and JSON-decode a blob."""
         result = self.get_object(collection, key)
         if result is None:
             return None
@@ -268,7 +184,6 @@ class BlobStorage(BaseStorage):
         ]
 
     def query(self, collection: str, **filters: Any) -> List[Dict[str, Any]]:
-        """Query by object metadata fields (ETag, Size, LastModified)."""
         all_objs = self.list(collection)
         if not filters:
             return all_objs

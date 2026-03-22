@@ -1,4 +1,60 @@
 {
+  "_meta": {
+    "provider": "azure",
+    "version": "1.0.0",
+    "format": "map"
+  },
+  "_config": {
+    "region": "eastus",
+    "subscription_id": "00000000-mock-0000-0000-000000000000",
+    "resource_group": "mock-rg",
+    "vault_host": "mock-vault",
+    "auth": {
+      "hosts": [
+        "login.microsoftonline.com",
+        "login.windows.net",
+        "login.live.com",
+        "sts.windows.net",
+        "169.254.169.254"
+      ],
+      "token": {
+        "token_type": "Bearer",
+        "expires_in": 3600,
+        "ext_expires_in": 3600,
+        "access_token": "mock-access-token-eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.mock.mock",
+        "refresh_token": "mock-refresh-token",
+        "scope": "https://management.azure.com/.default"
+      },
+      "openid_config": {
+        "token_endpoint": "https://login.microsoftonline.com/mock/oauth2/v2.0/token",
+        "token_endpoint_auth_methods_supported": [
+          "client_secret_post",
+          "client_secret_basic"
+        ],
+        "jwks_uri": "https://login.microsoftonline.com/mock/discovery/v2.0/keys",
+        "issuer": "https://login.microsoftonline.com/mock/v2.0",
+        "response_types_supported": ["code", "id_token", "token"],
+        "subject_types_supported": ["pairwise"],
+        "id_token_signing_alg_values_supported": ["RS256"]
+      },
+      "jwks": {
+        "keys": [{
+          "kty": "RSA",
+          "use": "sig",
+          "kid": "mock",
+          "n": "mock",
+          "e": "AQAB"
+        }]
+      },
+      "imds": {
+        "compute": {
+          "subscriptionId": "{_config.subscription_id}",
+          "resourceGroupName": "{_config.resource_group}",
+          "location": "{_config.region}"
+        }
+      }
+    }
+  },
   "cosmos": {
     "GET": {
       "id": "mock",
@@ -20,9 +76,7 @@
         }
       ],
       "enableMultipleWriteLocations": false,
-      "userConsistencyPolicy": {
-        "defaultConsistencyLevel": "Session"
-      },
+      "userConsistencyPolicy": { "defaultConsistencyLevel": "Session" },
       "queryEngineConfiguration": "{}"
     },
     "POST": {
@@ -30,44 +84,27 @@
       "_count": 0,
       "_rid": "mock"
     },
-    "DELETE": {
-      "status": 204
-    },
-    "UPSERT": {
-      "_comment": "Status for document upsert (PUT/POST). ETag is built at runtime from the document id.",
-      "status": 201
-    },
+    "DELETE": { "status": 204 },
+    "UPSERT": { "status": 201 },
     "discovery_fallback": {
-      "_comment": "Used when cosmos.GET has no entry. databaseAccountEndpoint is patched at runtime to match the actual request URL.",
       "id": "mock",
       "_rid": "mock",
       "writableLocations": [
-        {
-          "name": "East US",
-          "databaseAccountEndpoint": ""
-        }
+        { "name": "East US", "databaseAccountEndpoint": "" }
       ],
       "readableLocations": [
-        {
-          "name": "East US",
-          "databaseAccountEndpoint": ""
-        }
+        { "name": "East US", "databaseAccountEndpoint": "" }
       ],
       "enableMultipleWriteLocations": false,
-      "userConsistencyPolicy": {
-        "defaultConsistencyLevel": "Session"
-      },
+      "userConsistencyPolicy": { "defaultConsistencyLevel": "Session" },
       "queryEngineConfiguration": "{}"
     },
-    "GET_doc": {
-      "_comment": "Status for single-document GET. ETag is built at runtime.",
-      "status": 200
-    }
+    "GET_doc": { "status": 200 }
   },
   "sql": {
     "GET_server": {
       "name": "mock-sql",
-      "location": "eastus",
+      "location": "{_config.region}",
       "properties": {
         "fullyQualifiedDomainName": "mock-sql.database.windows.net",
         "state": "Ready"
@@ -75,7 +112,7 @@
     },
     "GET_db": {
       "name": "mockdb",
-      "location": "eastus",
+      "location": "{_config.region}",
       "properties": {
         "status": "Online",
         "collation": "SQL_Latin1_General_CP1_CI_AS",
@@ -84,58 +121,47 @@
     },
     "PUT_server": {
       "name": "mock-sql",
-      "location": "eastus",
+      "location": "{_config.region}",
       "properties": {
         "state": "Ready",
         "fullyQualifiedDomainName": "mock-sql.database.windows.net",
-        "administratorLogin": "sqladmin"
+        "administratorLogin": "sqladmin",
+        "provisioningState": "Succeeded"
       }
     },
     "PUT_db": {
       "name": "mockdb",
-      "location": "eastus",
+      "location": "{_config.region}",
       "properties": {
         "status": "Online",
         "edition": "Standard",
-        "currentServiceObjectiveName": "S1"
+        "currentServiceObjectiveName": "S1",
+        "provisioningState": "Succeeded"
       }
     },
     "DELETE": {},
-    "LIST": {
-      "value": []
-    },
-    "QUERY": {
-      "value": [],
-      "count": 0
-    }
+    "LIST": { "value": [] },
+    "QUERY": { "value": [], "count": 0 }
   },
   "redis": {
     "GET": {
       "name": "mock-redis",
-      "location": "eastus",
+      "location": "{_config.region}",
       "properties": {
         "hostName": "mock-redis.redis.cache.windows.net",
         "port": 6379,
         "sslPort": 6380,
         "provisioningState": "Succeeded",
         "redisVersion": "7.0",
-        "sku": {
-          "name": "Standard",
-          "family": "C",
-          "capacity": 1
-        }
+        "sku": { "name": "Standard", "family": "C", "capacity": 1 }
       }
     },
     "PUT": {
       "name": "mock-redis",
-      "properties": {
-        "provisioningState": "Creating"
-      }
+      "properties": { "provisioningState": "Succeeded" }
     },
     "DELETE": {},
-    "LIST": {
-      "value": []
-    },
+    "LIST": { "value": [] },
     "KEYS": {
       "primaryKey": "bW9ja1ByaW1hcnlLZXk=",
       "secondaryKey": "bW9ja1NlY29uZGFyeUtleQ=="
@@ -144,184 +170,127 @@
   "aks": {
     "GET": {
       "name": "mock-aks",
-      "location": "eastus",
+      "location": "{_config.region}",
       "properties": {
         "provisioningState": "Succeeded",
         "kubernetesVersion": "1.28.3",
-        "fqdn": "mock-aks.hcp.eastus.azmk8s.io",
-        "agentPoolProfiles": [
-          {
-            "name": "nodepool1",
-            "count": 3,
-            "vmSize": "Standard_D2_v2",
-            "osType": "Linux",
-            "provisioningState": "Succeeded"
-          }
-        ]
+        "fqdn": "mock-aks.hcp.{_config.region}.azmk8s.io",
+        "agentPoolProfiles": [{
+          "name": "nodepool1",
+          "count": 3,
+          "vmSize": "Standard_D2_v2",
+          "osType": "Linux",
+          "provisioningState": "Succeeded"
+        }]
       }
     },
     "PUT": {
       "name": "mock-aks",
-      "properties": {
-        "provisioningState": "Creating"
-      }
+      "properties": { "provisioningState": "Succeeded" }
     },
     "DELETE": {},
-    "LIST": {
-      "value": []
-    },
+    "LIST": { "value": [] },
     "CREDENTIALS": {
-      "kubeconfigs": [
-        {
-          "name": "clusterAdmin",
-          "value": "bW9ja2t1YmVjb25maWc="
-        }
-      ]
+      "kubeconfigs": [{ "name": "clusterAdmin", "value": "bW9ja2t1YmVjb25maWc=" }]
     }
   },
   "aci": {
     "GET": {
       "name": "mock-aci",
-      "location": "eastus",
+      "location": "{_config.region}",
       "properties": {
         "provisioningState": "Succeeded",
-        "containers": [
-          {
-            "name": "mock-container",
-            "properties": {
-              "image": "nginx:latest",
-              "resources": {
-                "requests": {
-                  "cpu": 1.0,
-                  "memoryInGB": 1.5
-                }
-              },
-              "instanceView": {
-                "currentState": {
-                  "state": "Running"
-                }
-              }
+        "containers": [{
+          "name": "mock-container",
+          "properties": {
+            "image": "nginx:latest",
+            "resources": {
+              "requests": { "cpu": 1.0, "memoryInGB": 1.5 }
+            },
+            "instanceView": {
+              "currentState": { "state": "Running" }
             }
           }
-        ],
+        }],
         "ipAddress": {
           "type": "Public",
           "ip": "40.0.0.1",
-          "ports": [
-            {
-              "protocol": "TCP",
-              "port": 80
-            }
-          ]
+          "ports": [{ "protocol": "TCP", "port": 80 }]
         },
         "osType": "Linux"
       }
     },
     "PUT": {
       "name": "mock-aci",
-      "properties": {
-        "provisioningState": "Creating"
-      }
+      "properties": { "provisioningState": "Succeeded" }
     },
     "DELETE": {},
-    "LIST": {
-      "value": []
-    }
+    "LIST": { "value": [] }
   },
   "containerapp": {
     "GET": {
       "name": "mock-app",
-      "location": "eastus",
+      "location": "{_config.region}",
       "properties": {
         "provisioningState": "Succeeded",
         "configuration": {
           "ingress": {
-            "fqdn": "mock-app.eastus.azurecontainerapps.io",
+            "fqdn": "mock-app.{_config.region}.azurecontainerapps.io",
             "targetPort": 8080,
             "external": true
           }
         },
         "template": {
-          "containers": [
-            {
-              "image": "nginx:latest",
-              "name": "mock-container"
-            }
-          ]
+          "containers": [{ "image": "nginx:latest", "name": "mock-container" }]
         }
       }
     },
     "PUT": {
       "name": "mock-app",
-      "properties": {
-        "provisioningState": "Creating"
-      }
+      "properties": { "provisioningState": "Succeeded" }
     },
     "DELETE": {},
-    "LIST": {
-      "value": []
-    }
+    "LIST": { "value": [] }
   },
   "arm": {
     "GET": {
       "id": "/mock",
       "name": "mock",
-      "location": "eastus",
-      "properties": {
-        "provisioningState": "Succeeded"
-      }
+      "location": "{_config.region}",
+      "properties": { "provisioningState": "Succeeded" }
     },
     "PUT": {
       "id": "/mock",
       "name": "mock",
-      "location": "eastus",
-      "properties": {
-        "provisioningState": "Creating"
-      }
+      "location": "{_config.region}",
+      "properties": { "provisioningState": "Succeeded" }
     },
     "PATCH": {
       "id": "/mock",
       "name": "mock",
-      "properties": {
-        "provisioningState": "Updating"
-      }
+      "properties": { "provisioningState": "Succeeded" }
     },
     "DELETE": {},
-    "LIST": {
-      "value": []
-    },
-    "POST": {
-      "id": "/mock",
-      "status": "Succeeded"
-    }
+    "LIST": { "value": [] },
+    "POST": { "id": "/mock", "status": "Succeeded" }
   },
   "blob": {
-    "_comment": "Templates for Azure Blob Storage operations. Status / header shapes are defined here; dynamic values (ETag, content) are filled at runtime.",
     "PUT": {
       "status": 201,
-      "_headers": {
+      "headers": {
         "ETag": "\"mock-etag\"",
         "Content-Type": "application/json"
       }
     },
-    "DELETE": {
-      "status": 202
-    },
-    "GET": {
-      "status": 200
-    },
-    "GET_list": {
-      "value": [],
-      "nextLink": null
-    },
+    "DELETE": { "status": 202 },
+    "GET": { "status": 200 },
+    "GET_list": { "value": [], "nextLink": null },
     "GET_headers": {
-      "_comment": "Default headers returned for a blob download. ETag and Content-Length are always overridden at runtime with the actual stored values.",
       "Content-Type": "application/octet-stream",
       "ETag": "\"mock-etag\"",
       "Content-Length": "0"
     },
     "item_shape": {
-      "_comment": "Shape of each item in a container listing. 'name' and contentLength are filled at runtime.",
       "name": "",
       "properties": {
         "contentLength": 0,
@@ -330,9 +299,8 @@
     }
   },
   "keyvault": {
-    "_comment": "Templates for Azure Key Vault secret operations. Dynamic fields (id, value) are merged at runtime.",
     "PUT": {
-      "id": "https://mock-vault.vault.azure.net/secrets/mock/mockversion",
+      "id": "https://{_config.vault_host}.vault.azure.net/secrets/mock/mockversion",
       "value": "mock-secret-value",
       "attributes": {
         "enabled": true,
@@ -342,7 +310,7 @@
       }
     },
     "PATCH": {
-      "id": "https://mock-vault.vault.azure.net/secrets/mock/mockversion",
+      "id": "https://{_config.vault_host}.vault.azure.net/secrets/mock/mockversion",
       "value": "mock-secret-value",
       "attributes": {
         "enabled": true,
@@ -352,36 +320,23 @@
       }
     },
     "GET": {
-      "id": "https://mock-vault.vault.azure.net/secrets/mock",
+      "id": "https://{_config.vault_host}.vault.azure.net/secrets/mock",
       "value": "mock-value",
-      "attributes": {
-        "enabled": true,
-        "recoveryLevel": "Recoverable"
-      }
+      "attributes": { "enabled": true, "recoveryLevel": "Recoverable" }
     },
-    "GET_list": {
-      "value": [],
-      "nextLink": null
-    },
+    "GET_list": { "value": [], "nextLink": null },
     "DELETE": {
-      "id": "https://mock-vault.vault.azure.net/secrets/mock",
-      "recoveryId": "https://mock-vault.vault.azure.net/deletedsecrets/mock",
+      "id": "https://{_config.vault_host}.vault.azure.net/secrets/mock",
+      "recoveryId": "https://{_config.vault_host}.vault.azure.net/deletedsecrets/mock",
       "deletedDate": 0,
       "scheduledPurgeDate": 0,
-      "attributes": {
-        "enabled": true,
-        "recoveryLevel": "Recoverable"
-      }
+      "attributes": { "enabled": true, "recoveryLevel": "Recoverable" }
     },
     "NOT_FOUND": {
-      "error": {
-        "code": "SecretNotFound",
-        "message": "Secret not found"
-      }
+      "error": { "code": "SecretNotFound", "message": "Secret not found" }
     },
-    "vault_host": "https://mock-vault.vault.azure.net",
+    "vault_host": "https://{_config.vault_host}.vault.azure.net",
     "default_attributes": {
-      "_comment": "Attribute block stored with every secret. 'created' and 'updated' are epoch seconds, set to 0 in mocks.",
       "enabled": true,
       "created": 0,
       "updated": 0,
@@ -389,79 +344,79 @@
     }
   },
   "servicebus": {
-    "_comment": "Templates for Azure Service Bus HTTP-layer operations. Status codes come from here; message bodies and broker properties are filled at runtime.",
-    "POST": {
-      "status": 201
-    },
-    "GET": {
-      "status": 200
-    },
-    "DELETE": {
-      "status": 200
-    },
-    "NO_MESSAGE": {
-      "status": 204
-    },
+    "POST": { "status": 201 },
+    "GET": { "status": 200 },
+    "DELETE": { "status": 200 },
+    "NO_MESSAGE": { "status": 204 },
     "broker_properties_template": {
-      "_comment": "Keys used in the BrokerProperties HTTP header when receiving a message. MessageId and LockToken are filled at runtime.",
       "MessageId": "",
       "LockToken": ""
     }
   },
-  "auth": {
-    "_comment": "Mock responses for azure-identity / DefaultAzureCredential token endpoints and IMDS.",
-    "hosts": [
-      "login.microsoftonline.com",
-      "login.windows.net",
-      "login.live.com",
-      "sts.windows.net",
-      "169.254.169.254"
-    ],
-    "token": {
-      "token_type": "Bearer",
-      "expires_in": 3600,
-      "ext_expires_in": 3600,
-      "access_token": "mock-access-token-eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.mock.mock",
-      "refresh_token": "mock-refresh-token",
-      "scope": "https://management.azure.com/.default"
-    },
-    "openid_config": {
-      "token_endpoint": "https://login.microsoftonline.com/mock/oauth2/v2.0/token",
-      "token_endpoint_auth_methods_supported": [
-        "client_secret_post",
-        "client_secret_basic"
-      ],
-      "jwks_uri": "https://login.microsoftonline.com/mock/discovery/v2.0/keys",
-      "issuer": "https://login.microsoftonline.com/mock/v2.0",
-      "response_types_supported": [
-        "code",
-        "id_token",
-        "token"
-      ],
-      "subject_types_supported": [
-        "pairwise"
-      ],
-      "id_token_signing_alg_values_supported": [
-        "RS256"
-      ]
-    },
-    "jwks": {
-      "keys": [
-        {
-          "kty": "RSA",
-          "use": "sig",
-          "kid": "mock",
-          "n": "mock",
-          "e": "AQAB"
-        }
-      ]
-    },
-    "imds": {
-      "compute": {
-        "subscriptionId": "00000000-mock-0000-0000-000000000000",
-        "resourceGroupName": "mock-rg",
-        "location": "eastus"
+  "eventhubs": {
+    "GET": {
+      "name": "mock-eventhub",
+      "properties": {
+        "createdAt": "2024-01-01T00:00:00Z",
+        "partitionCount": 4,
+        "partitionIds": ["0", "1", "2", "3"],
+        "status": "Active",
+        "messageRetentionInDays": 7
       }
+    },
+    "PUT": {
+      "name": "mock-eventhub",
+      "properties": { "status": "Active", "partitionCount": 4 }
+    },
+    "POST": { "status": 201 },
+    "DELETE": {},
+    "GET_consumer_group": {
+      "name": "$Default",
+      "properties": { "createdAt": "2024-01-01T00:00:00Z" }
+    },
+    "NO_EVENT": { "status": 204 },
+    "broker_properties_template": {
+      "SequenceNumber": 0,
+      "Offset": "0",
+      "EnqueuedTimeUtc": "2024-01-01T00:00:00.000Z",
+      "PartitionKey": null
     }
-  }
+  },
+  "storage_queue": {
+    "PUT": { "status": 201 },
+    "DELETE": { "status": 204 },
+    "GET": {
+      "approximateMessageCount": 0
+    },
+    "POST": { "status": 201 },
+    "GET_messages": { "status": 200 },
+    "NO_MESSAGE": { "status": 200 }
+  },
+  "table": {
+    "POST_table": { "status": 201 },
+    "DELETE_table": { "status": 204 },
+    "GET_tables": { "value": [] },
+    "POST_entity": { "status": 201 },
+    "GET_entity": { "status": 200 },
+    "PUT_entity": { "status": 204 },
+    "MERGE_entity": { "status": 204 },
+    "DELETE_entity": { "status": 204 },
+    "GET_entities": { "value": [] }
+  },
+  "appconfig": {
+    "GET": {
+      "etag": "mock-etag",
+      "content_type": "application/json",
+      "last_modified": "2024-01-01T00:00:00Z"
+    },
+    "PUT": {
+      "etag": "mock-etag",
+      "last_modified": "2024-01-01T00:00:00Z"
+    },
+    "DELETE": { "status": 204 },
+    "GET_list": { "items": [] },
+    "NOT_FOUND": {
+      "error": { "code": "KeyNotFound", "message": "Key not found" }
+    }
+  },
 }

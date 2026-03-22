@@ -1,40 +1,7 @@
-"""
-mockmesh.storage.manager
-~~~~~~~~~~~~~~~~~~~~~~~~
-:class:`StorageManager` is the single façade that interceptors use to
-persist and retrieve data.
-
-It owns one instance of each storage backend and initialises them when
-MockMesh starts.  The ``.mockmesh/`` workspace is created automatically.
-
-Workspace layout::
-
-    .mockmesh/                        ← configurable root
-    ├── sql/
-    │   └── mockmesh.db               ← SQLite database
-    ├── nosql/
-    │   ├── <collection>.json         ← one JSON file per NoSQL collection
-    │   └── …
-    ├── blob/
-    │   ├── <bucket>/
-    │   │   └── <object-key>          ← raw bytes
-    │   └── …
-    ├── cache/
-    │   ├── clusters.json             ← ElastiCache cluster records
-    │   ├── replication_groups.json
-    │   └── …
-    └── audit.log                     ← append-only JSONL audit log
-
-Convenience helpers
--------------------
-The manager exposes higher-level helpers (``s3_put``, ``s3_get``,
-``dynamo_put``, ``dynamo_get``, etc.) so interceptors read like intent, not
-storage boilerplate.
-"""
-
 from __future__ import annotations
 
 import json
+import re as _re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -44,19 +11,50 @@ from mockmesh.storage.blob import BlobStorage
 from mockmesh.storage.cache import CacheStorage
 from mockmesh.storage.nosql import NoSQLStorage
 from mockmesh.storage.sql import SQLStorage
+from mockmesh.storage.utils import prefixed_name
 
 _log = get_logger("storage.manager")
 
 _DEFAULT_WORKSPACE = Path.home() / ".mockmesh"
 
+_RDS_RESOURCE_TYPES = {
+    "instance":     ("rds_instances",      "rds"),
+    "cluster":      ("rds_clusters",       "rds"),
+    "snapshot":     ("rds_snapshots",      "rds"),
+    "param_group":  ("rds_param_groups",   None),
+    "subnet_group": ("rds_subnet_groups",  None),
+    "option_group": ("rds_option_groups",  None),
+    "proxy":        ("rds_proxies",        None),
+}
+
+
+def _make_rds_put(collection: str, audit_service: Optional[str], audit_op: str):
+    def rds_put(self, identifier: str, attrs: Dict[str, Any]) -> None:
+        self.nosql.put(collection, identifier, attrs)
+        if audit_service:
+            self.audit(audit_service, audit_op, identifier=identifier)
+    return rds_put
+
+
+def _make_rds_get(collection: str):
+    def rds_get(self, identifier: str) -> Optional[Dict[str, Any]]:
+        return self.nosql.get(collection, identifier)
+    return rds_get
+
+
+def _make_rds_delete(collection: str):
+    def rds_delete(self, identifier: str) -> bool:
+        return self.nosql.delete(collection, identifier)
+    return rds_delete
+
+
+def _make_rds_list(collection: str):
+    def rds_list(self, prefix: str = "") -> List[Dict[str, Any]]:
+        return [r["value"] for r in self.nosql.list(collection, prefix=prefix)]
+    return rds_list
+
 
 class StorageManager:
-    """Orchestrates SQL, NoSQL and Blob storage backends.
-
-    Args:
-        workspace: Root directory for all persisted data.
-                   Defaults to ``~/.mockmesh``.
-    """
 
     def __init__(self, workspace: Optional[Path | str] = None) -> None:
         self.workspace = Path(workspace) if workspace else _DEFAULT_WORKSPACE
@@ -72,7 +70,6 @@ class StorageManager:
     # ------------------------------------------------------------------
 
     def initialize(self) -> None:
-        """Create workspace directories and initialise all backends."""
         self.workspace.mkdir(parents=True, exist_ok=True)
         self.sql.initialize()
         self.nosql.initialize()
@@ -85,7 +82,6 @@ class StorageManager:
         )
 
     def close(self) -> None:
-        """Close all backend connections."""
         self.sql.close()
         self._ready = False
         _log.info("StorageManager closed")
@@ -95,13 +91,6 @@ class StorageManager:
     # ------------------------------------------------------------------
 
     def audit(self, service: str, operation: str, **context: Any) -> None:
-        """Append one line to the append-only JSONL audit log.
-
-        Args:
-            service:   e.g. ``"s3"``, ``"dynamodb"``, ``"http"``.
-            operation: e.g. ``"PutObject"``, ``"GetItem"``.
-            **context: Additional key-value pairs to include.
-        """
         entry = {
             "ts":        datetime.now(tz=timezone.utc).isoformat(),
             "service":   service,
@@ -118,28 +107,30 @@ class StorageManager:
     # S3-compatible helpers (blob backend)
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _s3_bucket(bucket: str) -> str:
+        return prefixed_name(bucket, "s3")
+
     def s3_put(self, bucket: str, key: str, body: bytes,
                content_type: str = "application/octet-stream",
                metadata: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
-        """Store an S3-style object locally."""
-        result = self.blob.put_object(bucket, key, body, content_type, metadata)
+        result = self.blob.put_object(self._s3_bucket(bucket), key, body, content_type, metadata)
         self.audit("s3", "PutObject", bucket=bucket, key=key, size=len(body))
         return result
 
     def s3_get(self, bucket: str, key: str) -> Optional[Dict[str, Any]]:
-        """Retrieve an S3-style object from local storage."""
-        result = self.blob.get_object(bucket, key)
+        result = self.blob.get_object(self._s3_bucket(bucket), key)
         self.audit("s3", "GetObject", bucket=bucket, key=key,
                    found=result is not None)
         return result
 
     def s3_delete(self, bucket: str, key: str) -> bool:
-        ok = self.blob.delete_object(bucket, key)
+        ok = self.blob.delete_object(self._s3_bucket(bucket), key)
         self.audit("s3", "DeleteObject", bucket=bucket, key=key, deleted=ok)
         return ok
 
     def s3_list(self, bucket: str, prefix: str = "") -> List[Dict[str, Any]]:
-        objects = self.blob.list_objects(bucket, prefix)
+        objects = self.blob.list_objects(self._s3_bucket(bucket), prefix)
         self.audit("s3", "ListObjectsV2", bucket=bucket, prefix=prefix,
                    count=len(objects))
         return objects
@@ -148,18 +139,19 @@ class StorageManager:
     # DynamoDB-compatible helpers (nosql backend)
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _dynamo_col(table: str) -> str:
+        return prefixed_name(table, "dynamodb", "--")
+
     def dynamo_put(self, table: str, item: Dict[str, Any]) -> None:
-        """Write a DynamoDB-style item to the NoSQL store."""
-        # Flatten DynamoDB attribute format: {"S": "value"} → "value"
         flat = _flatten_dynamo(item)
         key = _dynamo_key(flat)
-        self.nosql.put(table, key, flat)
+        self.nosql.put(self._dynamo_col(table), key, flat)
         self.audit("dynamodb", "PutItem", table=table, key=key)
 
     def dynamo_get(self, table: str, key_attrs: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        """Read a DynamoDB-style item from the NoSQL store."""
         flat_key = _dynamo_key(_flatten_dynamo(key_attrs))
-        item = self.nosql.get(table, flat_key)
+        item = self.nosql.get(self._dynamo_col(table), flat_key)
         self.audit("dynamodb", "GetItem", table=table, key=flat_key,
                    found=item is not None)
         if item is None:
@@ -168,7 +160,7 @@ class StorageManager:
 
     def dynamo_delete(self, table: str, key_attrs: Dict[str, Any]) -> bool:
         flat_key = _dynamo_key(_flatten_dynamo(key_attrs))
-        ok = self.nosql.delete(table, flat_key)
+        ok = self.nosql.delete(self._dynamo_col(table), flat_key)
         self.audit("dynamodb", "DeleteItem", table=table, key=flat_key, deleted=ok)
         return ok
 
@@ -180,20 +172,6 @@ class StorageManager:
         attr_values: Optional[Dict[str, Any]] = None,
         attr_names:  Optional[Dict[str, str]] = None,
     ) -> None:
-        """Fetch an item, apply a DynamoDB UpdateExpression, and save it back.
-
-        Supports SET and REMOVE clauses.  ``ExpressionAttributeNames``
-        aliases (``#field``) and ``ExpressionAttributeValues`` placeholders
-        (``:val``) are both resolved before the expression is applied.
-
-        Parameters
-        ----------
-        table:       DynamoDB table name.
-        key_attrs:   Primary-key attributes in DynamoDB typed format.
-        expression:  UpdateExpression string, e.g. ``\"SET #n = :n, qty = :q\"``.
-        attr_values: ``ExpressionAttributeValues`` dict (DynamoDB typed).
-        attr_names:  ``ExpressionAttributeNames`` dict (alias → field name).
-        """
         existing = self.dynamo_get(table, key_attrs) or {}
         flat     = _flatten_dynamo(existing)
         updated  = apply_update_expression(
@@ -202,16 +180,11 @@ class StorageManager:
             attr_values or {},
             attr_names  or {},
         )
-        self.nosql.put(table, _dynamo_key(flat), updated)
+        self.nosql.put(self._dynamo_col(table), _dynamo_key(flat), updated)
         self.audit("dynamodb", "UpdateItem", table=table)
 
-    def dynamo_query(self, table: str, **filters: Any) -> List[Dict[str, Any]]:
-        records = self.nosql.query(table, **filters)
-        self.audit("dynamodb", "Query", table=table, count=len(records))
-        return [_unflatten_dynamo(r["value"]) for r in records]
-
     def dynamo_scan(self, table: str) -> List[Dict[str, Any]]:
-        records = self.nosql.list(table)
+        records = self.nosql.list(self._dynamo_col(table))
         self.audit("dynamodb", "Scan", table=table, count=len(records))
         return [_unflatten_dynamo(r["value"]) for r in records]
 
@@ -219,47 +192,77 @@ class StorageManager:
     # Azure Blob helpers (blob backend, same backend different naming)
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _az_container(container: str) -> str:
+        return prefixed_name(container, "az")
+
     def az_blob_put(self, container: str, blob_name: str, data: bytes,
                     content_type: str = "application/octet-stream") -> Dict[str, Any]:
-        result = self.blob.put_object(container, blob_name, data, content_type)
+        result = self.blob.put_object(self._az_container(container), blob_name, data, content_type)
         self.audit("azure_blob", "upload_blob", container=container,
                    blob=blob_name, size=len(data))
         return result
 
     def az_blob_get(self, container: str, blob_name: str) -> Optional[Dict[str, Any]]:
-        result = self.blob.get_object(container, blob_name)
+        result = self.blob.get_object(self._az_container(container), blob_name)
         self.audit("azure_blob", "download_blob", container=container,
                    blob=blob_name, found=result is not None)
         return result
 
     def az_blob_delete(self, container: str, blob_name: str) -> bool:
-        ok = self.blob.delete_object(container, blob_name)
+        ok = self.blob.delete_object(self._az_container(container), blob_name)
         self.audit("azure_blob", "delete_blob", container=container,
                    blob=blob_name, deleted=ok)
         return ok
 
     # ------------------------------------------------------------------
+    # GCS-compatible helpers (blob backend)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _gcs_bucket(bucket: str) -> str:
+        return prefixed_name(bucket, "gcs")
+
+    def gcs_put(self, bucket: str, key: str, body: bytes,
+                content_type: str = "application/octet-stream") -> Dict[str, Any]:
+        result = self.blob.put_object(self._gcs_bucket(bucket), key, body, content_type)
+        self.audit("gcs", "insert", bucket=bucket, key=key, size=len(body))
+        return result
+
+    def gcs_get(self, bucket: str, key: str) -> Optional[Dict[str, Any]]:
+        result = self.blob.get_object(self._gcs_bucket(bucket), key)
+        self.audit("gcs", "get", bucket=bucket, key=key, found=result is not None)
+        return result
+
+    def gcs_delete(self, bucket: str, key: str) -> bool:
+        ok = self.blob.delete_object(self._gcs_bucket(bucket), key)
+        self.audit("gcs", "delete", bucket=bucket, key=key, deleted=ok)
+        return ok
+
+    def gcs_list(self, bucket: str, prefix: str = "") -> List[Dict[str, Any]]:
+        objects = self.blob.list_objects(self._gcs_bucket(bucket), prefix)
+        self.audit("gcs", "list", bucket=bucket, prefix=prefix, count=len(objects))
+        return objects
+
+    # ------------------------------------------------------------------
     # CosmosDB-compatible helpers (nosql backend)
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _cosmos_col(container: str) -> str:
+        return prefixed_name(container, "cosmos", "--")
+
     def cosmos_upsert(self, container: str, item: Dict[str, Any]) -> Dict[str, Any]:
         key = str(item.get("id", item.get("_id", "unknown")))
-        self.nosql.put(container, key, item)
+        self.nosql.put(self._cosmos_col(container), key, item)
         self.audit("cosmosdb", "upsert_item", container=container, id=key)
         return {**item, "_etag": f'"{key[:8]}-mock"'}
 
     def cosmos_get(self, container: str, item_id: str) -> Optional[Dict[str, Any]]:
-        item = self.nosql.get(container, item_id)
+        item = self.nosql.get(self._cosmos_col(container), item_id)
         self.audit("cosmosdb", "read_item", container=container, id=item_id,
                    found=item is not None)
         return item
-
-    def cosmos_query(self, container: str, query: str = "",
-                     **filters: Any) -> List[Dict[str, Any]]:
-        records = self.nosql.query(container, **filters)
-        self.audit("cosmosdb", "query_items", container=container,
-                   count=len(records))
-        return [r["value"] for r in records]
 
     # ------------------------------------------------------------------
     # SQS / messaging helper (nosql backend, queue semantics)
@@ -276,7 +279,6 @@ class StorageManager:
         if not records:
             return None
         record = records[0]
-        # mark as in-flight
         updated = {**record["value"], "status": "in-flight"}
         self.nosql.put(f"sqs_{queue_name}", record["key"], updated)
         self.audit("sqs", "ReceiveMessage", queue=queue_name,
@@ -284,20 +286,66 @@ class StorageManager:
         return updated
 
     # ------------------------------------------------------------------
+    # MongoDB helpers (nosql backend)
+    # ------------------------------------------------------------------
+
+    def mongo_insert(self, db: str, collection: str, doc_id: str,
+                     document: Dict[str, Any]) -> None:
+        col_key = f"mongo--{db}--{collection}"
+        self.nosql.put(col_key, doc_id, document)
+        self.audit("mongodb", "insert", db=db, collection=collection, id=doc_id)
+
+    def mongo_find(self, db: str, collection: str,
+                   key: str = "") -> Optional[Dict[str, Any]]:
+        col_key = f"mongo--{db}--{collection}"
+        if key:
+            return self.nosql.get(col_key, key)
+        return None
+
+    def mongo_find_all(self, db: str, collection: str) -> List[Dict[str, Any]]:
+        col_key = f"mongo--{db}--{collection}"
+        return [r["value"] for r in self.nosql.list(col_key)]
+
+    def mongo_delete(self, db: str, collection: str, key: str) -> bool:
+        col_key = f"mongo--{db}--{collection}"
+        ok = self.nosql.delete(col_key, key)
+        self.audit("mongodb", "delete", db=db, collection=collection, id=key)
+        return ok
+
+    # ------------------------------------------------------------------
+    # Redis helpers (cache backend)
+    # ------------------------------------------------------------------
+
+    def redis_set(self, db: int, key: str, value: Dict[str, Any]) -> None:
+        col = f"redis_{db}"
+        self.cache.put(col, key, value)
+
+    def redis_get(self, db: int, key: str) -> Optional[Dict[str, Any]]:
+        col = f"redis_{db}"
+        return self.cache.get(col, key)
+
+    def redis_delete(self, db: int, key: str) -> bool:
+        col = f"redis_{db}"
+        return self.cache.delete(col, key)
+
+    def redis_keys(self, db: int) -> List[str]:
+        col = f"redis_{db}"
+        return [r["key"] for r in self.cache.list(col)]
+
+    def redis_flush(self, db: int) -> None:
+        col = f"redis_{db}"
+        for r in self.cache.list(col):
+            self.cache.delete(col, r["key"])
+
+    # ------------------------------------------------------------------
     # Generic backend access
     # ------------------------------------------------------------------
 
     def get_backend(self, backend_type: str):
-        """Return the backend instance by type string.
-
-        Args:
-            backend_type: ``"sql"``, ``"nosql"``, ``"blob"``, or ``"cache"``.
-        """
         return {"sql": self.sql, "nosql": self.nosql,
                 "blob": self.blob, "cache": self.cache}.get(backend_type)
 
     def list_collections(self) -> list:
-        """Return names of all NoSQL collections currently on disk."""
         return self.nosql.list_collections()
 
     # ------------------------------------------------------------------
@@ -306,20 +354,17 @@ class StorageManager:
 
     def ssm_put(self, name: str, value: str, param_type: str = "String",
                 version: int = 1) -> None:
-        """Write an SSM parameter to local storage."""
         self.nosql.put("ssm_params", name,
                        {"Name": name, "Value": value, "Type": param_type,
                         "Version": version})
         self.audit("ssm", "PutParameter", name=name, type=param_type)
 
     def ssm_get(self, name: str) -> Optional[Dict[str, Any]]:
-        """Read an SSM parameter from local storage. Returns None if not found."""
         item = self.nosql.get("ssm_params", name)
         self.audit("ssm", "GetParameter", name=name, found=item is not None)
         return item
 
     def ssm_get_by_path(self, path: str) -> List[Dict[str, Any]]:
-        """List SSM parameters whose Name starts with path."""
         all_records = self.nosql.list("ssm_params")
         result = [r["value"] for r in all_records
                   if r["value"].get("Name", "").startswith(path)]
@@ -332,7 +377,6 @@ class StorageManager:
 
     def secret_put(self, name: str, secret_string: str,
                    arn: Optional[str] = None) -> Dict[str, Any]:
-        """Store a secret in local storage (create or update)."""
         if arn is None:
             arn = f"arn:aws:secretsmanager:us-east-1:123456789012:secret:{name}"
         entry = {"Name": name, "ARN": arn, "SecretString": secret_string,
@@ -342,23 +386,20 @@ class StorageManager:
         return entry
 
     def secret_get(self, secret_id: str) -> Optional[Dict[str, Any]]:
-        """Read a secret from local storage. Returns None if not found."""
         item = self.nosql.get("secretsmanager", secret_id)
         self.audit("secretsmanager", "GetSecretValue", name=secret_id,
                    found=item is not None)
         return item
 
     # ------------------------------------------------------------------
-    # ElastiCache helpers (cache backend — dedicated cache/ directory)
+    # ElastiCache helpers (cache backend)
     # ------------------------------------------------------------------
 
     def cache_cluster_put(self, cluster_id: str, attrs: Dict[str, Any]) -> None:
-        """Persist a cache cluster record to .mockmesh/cache/."""
         self.cache.put("clusters", cluster_id, attrs)
         self.audit("elasticache", "CreateCacheCluster", cluster_id=cluster_id)
 
     def cache_cluster_get(self, cluster_id: str) -> Optional[Dict[str, Any]]:
-        """Read a cache cluster record. Returns None if not found."""
         item = self.cache.get("clusters", cluster_id)
         self.audit("elasticache", "DescribeCacheCluster", cluster_id=cluster_id,
                    found=item is not None)
@@ -369,12 +410,10 @@ class StorageManager:
         return [r["value"] for r in records]
 
     def cache_rg_put(self, rg_id: str, attrs: Dict[str, Any]) -> None:
-        """Persist a replication group record to .mockmesh/cache/."""
         self.cache.put("replication_groups", rg_id, attrs)
         self.audit("elasticache", "CreateReplicationGroup", rg_id=rg_id)
 
     def cache_rg_get(self, rg_id: str) -> Optional[Dict[str, Any]]:
-        """Read a replication group record. Returns None if not found."""
         item = self.cache.get("replication_groups", rg_id)
         self.audit("elasticache", "DescribeReplicationGroup", rg_id=rg_id,
                    found=item is not None)
@@ -384,13 +423,28 @@ class StorageManager:
         records = self.cache.list("replication_groups")
         return [r["value"] for r in records]
 
+    # ------------------------------------------------------------------
+    # RDS helpers (nosql backend, generated via factory)
+    # ------------------------------------------------------------------
+
+
+for _rtype, (_collection, _audit_svc) in _RDS_RESOURCE_TYPES.items():
+    _audit_op = f"put_{_rtype}"
+    setattr(StorageManager, f"rds_{_rtype}_put",
+            _make_rds_put(_collection, _audit_svc, _audit_op))
+    setattr(StorageManager, f"rds_{_rtype}_get",
+            _make_rds_get(_collection))
+    setattr(StorageManager, f"rds_{_rtype}_delete",
+            _make_rds_delete(_collection))
+    setattr(StorageManager, f"rds_{_rtype}_list",
+            _make_rds_list(_collection))
+
 
 # ---------------------------------------------------------------------------
 # DynamoDB attribute format helpers
 # ---------------------------------------------------------------------------
 
 def _flatten_dynamo(item: Dict[str, Any]) -> Dict[str, Any]:
-    """Convert DynamoDB typed attrs ``{"field": {"S": "val"}}`` → ``{"field": "val"}``."""
     result = {}
     for k, v in item.items():
         if isinstance(v, dict) and len(v) == 1:
@@ -404,7 +458,6 @@ def _flatten_dynamo(item: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _unflatten_dynamo(item: Dict[str, Any]) -> Dict[str, Any]:
-    """Convert flat dict back to DynamoDB typed attribute format."""
     result = {}
     for k, v in item.items():
         if isinstance(v, bool):
@@ -419,11 +472,9 @@ def _unflatten_dynamo(item: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _dynamo_key(flat: Dict[str, Any]) -> str:
-    """Derive a storage key from the first plausible primary-key field."""
     for candidate in ("id", "pk", "key", "Id", "PK"):
         if candidate in flat:
             return str(flat[candidate])
-    # fall back to first key alphabetically
     return str(flat.get(sorted(flat.keys())[0], "unknown")) if flat else "unknown"
 
 
@@ -431,50 +482,18 @@ def _dynamo_key(flat: Dict[str, Any]) -> str:
 # DynamoDB UpdateExpression interpreter
 # ---------------------------------------------------------------------------
 
-import re as _re
-
-
 def apply_update_expression(
     existing_flat: Dict[str, Any],
     expression: str,
     attr_values: Dict[str, Any],
     attr_names: Dict[str, str],
 ) -> Dict[str, Any]:
-    """Apply a DynamoDB UpdateExpression to an already-flattened item dict.
-
-    Supports **SET** and **REMOVE** clauses.  The two DynamoDB substitution
-    maps are resolved before any field is written:
-
-    * ``ExpressionAttributeNames`` (``{"#n": "name"}``) — field-name aliases
-      that avoid reserved-word conflicts.  A token like ``#n`` on the left-
-      hand side of an assignment is looked up here to get the real field name.
-
-    * ``ExpressionAttributeValues`` (``{":n": {"S": "Widget A"}}``) — value
-      placeholders on the right-hand side.  They are flattened from DynamoDB
-      typed format before comparison.
-
-    Parameters
-    ----------
-    existing_flat:
-        The current item already flattened (DynamoDB types stripped).
-    expression:
-        Raw UpdateExpression string, e.g. ``"SET #n = :n, qty = :q"``.
-    attr_values:
-        ``ExpressionAttributeValues`` in DynamoDB typed format.
-    attr_names:
-        ``ExpressionAttributeNames`` mapping (alias → real name).
-
-    Returns
-    -------
-    Updated copy of *existing_flat*.
-    """
     if not expression:
         return dict(existing_flat)
 
     flat_vals = _flatten_dynamo(attr_values) if attr_values else {}
     result    = dict(existing_flat)
 
-    # ── SET clause ────────────────────────────────────────────────────────
     set_m = _re.search(
         r'\bSET\b(.*?)(?:\bREMOVE\b|\bADD\b|\bDELETE\b|$)',
         expression, _re.IGNORECASE | _re.DOTALL,
@@ -486,12 +505,10 @@ def apply_update_expression(
                 continue
             lhs = parts[0].strip()
             rhs = parts[1].strip()
-            # Resolve #alias → real field name; fall back to literal token
             field = attr_names.get(lhs, lhs)
             if rhs in flat_vals:
                 result[field] = flat_vals[rhs]
 
-    # ── REMOVE clause ─────────────────────────────────────────────────────
     rem_m = _re.search(
         r'\bREMOVE\b(.*?)(?:\bSET\b|\bADD\b|\bDELETE\b|$)',
         expression, _re.IGNORECASE | _re.DOTALL,

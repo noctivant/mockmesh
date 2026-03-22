@@ -183,9 +183,7 @@ def handle_servicebus(
             rec = records[0]
             sm.nosql.put(q_key, rec["key"], {**rec["value"], "status": "locked"})
             body_bytes = rec["value"].get("Body", "").encode("utf-8")
-            bp_tpl = {k: v for k, v in
-                      tpl.get("broker_properties_template", {}).items()
-                      if k != "_comment"}
+            bp_tpl = dict(tpl.get("broker_properties_template", {}))
             broker = {**bp_tpl,
                       "MessageId": rec["key"],
                       "LockToken": str(uuid.uuid4())}

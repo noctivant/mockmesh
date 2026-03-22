@@ -1,5 +1,3 @@
-"""mockmesh.core – internal orchestration layer."""
-# Lazy imports to avoid circular dependency with config package
 __all__ = ["MockMeshEngine", "PluginRegistry"]
 
 def __getattr__(name):

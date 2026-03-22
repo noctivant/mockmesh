@@ -1,0 +1,127 @@
+{
+  "_meta": {
+    "provider": "nosql",
+    "version": "1.0.0",
+    "format": "map"
+  },
+  "_config": {
+    "default_database": "mockdb"
+  },
+  "mongodb": {
+    "insert_one": {
+      "acknowledged": true,
+      "inserted_id": "mock-id-001"
+    },
+    "insert_many": {
+      "acknowledged": true,
+      "inserted_ids": ["mock-id-001", "mock-id-002"]
+    },
+    "find_one": {
+      "_id": "mock-id-001",
+      "name": "MockMesh Default Document",
+      "status": "active",
+      "created_at": "2024-01-01T00:00:00Z"
+    },
+    "find": {
+      "documents": [
+        {
+          "_id": "mock-id-001",
+          "name": "MockMesh Default Document",
+          "status": "active"
+        }
+      ]
+    },
+    "update_one": {
+      "acknowledged": true,
+      "matched_count": 1,
+      "modified_count": 1
+    },
+    "update_many": {
+      "acknowledged": true,
+      "matched_count": 0,
+      "modified_count": 0
+    },
+    "delete_one": {
+      "acknowledged": true,
+      "deleted_count": 1
+    },
+    "delete_many": {
+      "acknowledged": true,
+      "deleted_count": 0
+    },
+    "count_documents": {
+      "count": 0
+    },
+    "aggregate": {
+      "documents": []
+    },
+    "create_index": {
+      "name": "mock_index_1"
+    },
+    "list_database_names": {
+      "databases": ["{_config.default_database}"]
+    },
+    "list_collection_names": {
+      "collections": ["mock_collection"]
+    },
+    "command": {
+      "ok": 1
+    }
+  },
+  "redis": {
+    "string": {
+      "get": null,
+      "set": true,
+      "incr": 1,
+      "decr": -1,
+      "append": 0,
+      "mget": [],
+      "mset": true,
+      "setnx": true,
+      "setex": true
+    },
+    "hash": {
+      "hset": 1,
+      "hget": null,
+      "hgetall": {},
+      "hdel": 0,
+      "hexists": false,
+      "hkeys": [],
+      "hvals": [],
+      "hlen": 0,
+      "hincrby": 0
+    },
+    "list": {
+      "lpush": 1,
+      "rpush": 1,
+      "lpop": null,
+      "rpop": null,
+      "lrange": [],
+      "llen": 0,
+      "lindex": null
+    },
+    "set": {
+      "sadd": 1,
+      "srem": 0,
+      "smembers": [],
+      "sismember": false,
+      "scard": 0
+    },
+    "key": {
+      "delete": 0,
+      "exists": 0,
+      "keys": [],
+      "type": "none",
+      "expire": false,
+      "ttl": -2,
+      "persist": false,
+      "rename": true,
+      "dbsize": 0
+    },
+    "connection": {
+      "ping": true,
+      "flushdb": true,
+      "flushall": true
+    }
+  }
+}

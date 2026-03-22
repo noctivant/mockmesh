@@ -1,26 +1,9 @@
-"""
-mockmesh.interceptors.rabbitmq
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-Intercepts RabbitMQ client calls made through **pika**.
-
-Pika is the most widely used Python AMQP client.  We replace
-``pika.BlockingConnection`` with a mock substitute that:
-
-* Accepts standard connection parameters without attempting a TCP handshake.
-* Exposes a ``channel()`` method that returns a mock channel.
-* Supports ``basic_publish``, ``basic_get``, ``basic_consume``,
-  ``basic_ack``, ``queue_declare``, ``exchange_declare`` and
-  ``start_consuming``.
-"""
-
 from __future__ import annotations
-
-import json
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
+import pika
+from mockmesh.core.fallback import FallbackConfig
 from mockmesh.core.logger import get_logger
-from mockmesh.interceptors.loader import load_json, merge_override
 from mockmesh.plugins.base import BasePlugin
 
 if TYPE_CHECKING:
@@ -29,37 +12,18 @@ if TYPE_CHECKING:
 _log = get_logger("interceptors.rabbitmq")
 
 
-# ---------------------------------------------------------------------------
-# Default RabbitMQ responses — loaded from JSON, user-overridable
-# ---------------------------------------------------------------------------
-
-_DEFAULTS_JSON = Path(__file__).parent.parent / "defaults" / "rabbitmq.json"
-
-_RABBITMQ_RULES: list = load_json(_DEFAULTS_JSON, "rules")
-
-
-def _reload_rabbitmq_rules(override_path=None) -> list:
-    """Reload built-in RabbitMQ rules and prepend an optional user override."""
-    base = load_json(_DEFAULTS_JSON, "rules")
-    return merge_override(base, override_path, "rules")  # type: ignore[return-value]
+_active_rabbitmq_rules: list = []
 
 
 def _match_rabbitmq_rule(queue: str = "", exchange: str = "") -> dict:
-    """Return the first matching rule for the given queue + exchange."""
-    for rule in _RABBITMQ_RULES:
+    for rule in _active_rabbitmq_rules:
         m = rule.get("match", {})
         if m.get("queue", "*") in ("*", queue) and m.get("exchange", "*") in ("*", exchange):
             return rule
     return {}
 
 
-# ---------------------------------------------------------------------------
-# Mock pika objects
-# ---------------------------------------------------------------------------
-
-
 class _MockMethod:
-    """Minimal pika Method stand-in."""
 
     def __init__(self, delivery_tag: int = 1, routing_key: str = "", exchange: str = "") -> None:
         self.delivery_tag = delivery_tag
@@ -69,7 +33,6 @@ class _MockMethod:
 
 
 class _MockProperties:
-    """Minimal pika BasicProperties stand-in."""
 
     def __init__(self) -> None:
         self.content_type = "application/json"
@@ -104,7 +67,7 @@ class _MockChannel:
         mandatory: bool = False,
     ) -> None:
         rule = _match_rabbitmq_rule(queue=routing_key, exchange=exchange)
-        pr = rule.get("publish_response", {"delivery_tag": 1})
+        pr = rule.get("response", {}).get("publish") or rule.get("publish_response", {"delivery_tag": 1})
         _log.info(
             "Intercepted RabbitMQ publish",
             extra={
@@ -118,7 +81,7 @@ class _MockChannel:
         self, queue: str = "", auto_ack: bool = False
     ) -> tuple[Optional[Any], Optional[Any], Optional[bytes]]:
         rule = _match_rabbitmq_rule(queue=queue)
-        cr = rule.get("consume_response", {})
+        cr = rule.get("response", {}).get("consume") or rule.get("consume_response", {})
         if not cr:
             return None, None, None
         _log.info("Intercepted RabbitMQ basic_get", extra={"mm_queue": queue})
@@ -142,12 +105,11 @@ class _MockChannel:
         return "mock-consumer-tag"
 
     def start_consuming(self) -> None:
-        """Deliver one mock message and return."""
         if not hasattr(self, "_pending_consume"):
             return
         queue, cb = self._pending_consume
         rule = _match_rabbitmq_rule(queue=queue)
-        cr = rule.get("consume_response", {})
+        cr = rule.get("response", {}).get("consume") or rule.get("consume_response", {})
         if cb and cr:
             method = _MockMethod(
                 delivery_tag=cr.get("delivery_tag", 1),
@@ -194,13 +156,7 @@ class _MockBlockingConnection:
         self.close()
 
 
-# ---------------------------------------------------------------------------
-# Interceptor plugin
-# ---------------------------------------------------------------------------
-
-
 class RabbitMQInterceptor(BasePlugin):
-    """Replaces pika.BlockingConnection with a mock."""
 
     name = "rabbitmq"
 
@@ -208,24 +164,23 @@ class RabbitMQInterceptor(BasePlugin):
         super().__init__(response_engine)
         self._original_connection: Any = None
 
-    def activate(self, config: dict, storage=None,
-                 rabbitmq_responses: str = None, **_) -> None:
-        """Activate the RabbitMQ interceptor.
-
-        Parameters
-        ----------
-        rabbitmq_responses:
-            Optional path to a JSON file with custom queue/exchange rules.
-            Rules in this file are prepended (higher priority) before built-ins.
-        """
-        global _RABBITMQ_RULES
-        _RABBITMQ_RULES = _reload_rabbitmq_rules(rabbitmq_responses)
-
-        try:
-            import pika  # type: ignore
-        except ImportError:
-            _log.info("pika not installed – RabbitMQ interceptor skipped")
-            return
+    def activate(
+        self,
+        config: dict,
+        *,
+        storage: "Any | None" = None,
+        provider_defaults: Optional[dict] = None,
+        fallback_config: Optional[FallbackConfig] = None,
+        custom_handlers: Optional[dict] = None,
+        **_: Any,
+    ) -> None:
+        self._fallback_config = fallback_config
+        self._custom_handlers = custom_handlers if custom_handlers is not None else {}
+        global _active_rabbitmq_rules
+        if provider_defaults is not None:
+            rabbitmq_rules = provider_defaults.get("rabbitmq")
+            if rabbitmq_rules is not None:
+                _active_rabbitmq_rules = rabbitmq_rules
 
         self._patch_pika()
         self._active = True
@@ -239,8 +194,6 @@ class RabbitMQInterceptor(BasePlugin):
         _log.info("RabbitMQ interceptor deactivated")
 
     def _patch_pika(self) -> None:
-        import pika  # type: ignore
-
         re = self.response_engine
         self._original_connection = pika.BlockingConnection
 
@@ -254,11 +207,6 @@ class RabbitMQInterceptor(BasePlugin):
     def _unpatch_pika(self) -> None:
         if self._original_connection is None:
             return
-        try:
-            import pika  # type: ignore
-
-            pika.BlockingConnection = self._original_connection
-            self._original_connection = None
-            _log.debug("Restored pika.BlockingConnection")
-        except ImportError:
-            pass
+        pika.BlockingConnection = self._original_connection
+        self._original_connection = None
+        _log.debug("Restored pika.BlockingConnection")

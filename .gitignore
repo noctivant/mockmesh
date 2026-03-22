@@ -67,3 +67,5 @@ secrets.json
 local_config.json
 
 examples/
+docs/
+blog/

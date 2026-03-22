@@ -19,7 +19,7 @@ def handle_keyvault(
     secret_name = parsed["container"]
     body_data   = _safe_json(_get_body(request))
     vault_host  = tpl.get("vault_host", "https://mock-vault.vault.azure.net")
-    def_attrs   = {k: v for k, v in tpl.get("default_attributes", {}).items() if k != "_comment"}
+    def_attrs   = dict(tpl.get("default_attributes", {}))
 
     if method in ("PUT", "PATCH") and secret_name:
         version    = str(uuid.uuid4()).replace("-", "")[:32]
