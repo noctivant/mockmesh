@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mockmesh"
-version = "0.0.1"
+version = "0.1.0"
 description = "Intercept and mock AWS, Azure, GCP, Kafka, RabbitMQ, MongoDB, Redis and HTTP calls locally — no application changes required"
 readme = "README.md"
 license = { text = "BSL-1.1" }
@@ -18,6 +18,7 @@ keywords = [
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
+    "Intended Audience :: Information Technology",
     "License :: Other/Proprietary License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
@@ -25,9 +26,12 @@ classifiers = [
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Software Development :: Testing",
     "Topic :: Software Development :: Testing :: Mocking",
     "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: Internet",
+    "Framework :: Pytest",
     "Typing :: Typed",
 ]
 requires-python = ">=3.9"
@@ -112,11 +116,11 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/your-org/mockmesh"
-Documentation = "https://mockmesh.readthedocs.io"
-Repository = "https://github.com/your-org/mockmesh"
-"Bug Tracker" = "https://github.com/your-org/mockmesh/issues"
-Changelog = "https://github.com/your-org/mockmesh/blob/main/CHANGELOG.md"
+Homepage = "https://mockmesh.netlify.app"
+Documentation = "https://mockmesh.netlify.app/docs"
+Repository = "https://github.com/noctivant/mockmesh"
+"Bug Tracker" = "https://github.com/noctivant/mockmesh/issues"
+Changelog = "https://github.com/noctivant/mockmesh/blob/main/CHANGELOG.md"
 
 [tool.setuptools.packages.find]
 where = ["."]

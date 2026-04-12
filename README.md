@@ -1,6 +1,10 @@
 # MockMesh
 
-> **v0.0.1 Beta** | BSL-1.1 Licensed
+[![PyPI version](https://img.shields.io/pypi/v/mockmesh.svg)](https://pypi.org/project/mockmesh/)
+[![Python versions](https://img.shields.io/pypi/pyversions/mockmesh.svg)](https://pypi.org/project/mockmesh/)
+[![License: BSL-1.1](https://img.shields.io/badge/License-BSL--1.1-blue.svg)](https://spdx.org/licenses/BSL-1.1.html)
+
+> **v0.1.0 Beta** | BSL-1.1 Licensed
 
 > **Run your application locally without touching external services -- no `if ENV == local` required.**
 
