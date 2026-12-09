@@ -3,31 +3,58 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Optional
 
-from mockmesh.interceptors.common import parse_json_body
+from mockmesh.interceptors.aws.protocol import api_params
 from mockmesh.interceptors.sql.common import (
     default_port,
     default_version,
-    rds_endpoint            as _endpoint,
-    rds_instance_arn        as _instance_arn,
-    rds_cluster_arn         as _cluster_arn,
-    rds_snapshot_arn        as _snap_arn,
-    rds_param_group_arn     as _pg_arn,
+)
+from mockmesh.interceptors.sql.common import (
+    rds_cluster_arn as _cluster_arn,
+)
+from mockmesh.interceptors.sql.common import (
+    rds_cluster_endpoint as _cluster_ep,
+)
+from mockmesh.interceptors.sql.common import (
     rds_cluster_param_group_arn as _cpg_arn,
-    rds_subnet_group_arn    as _sg_arn,
-    rds_option_group_arn    as _og_arn,
-    rds_event_subscription_arn as _es_arn,
-    rds_proxy_arn           as _proxy_arn,
-    rds_cluster_endpoint    as _cluster_ep,
+)
+from mockmesh.interceptors.sql.common import (
     rds_cluster_reader_endpoint as _cluster_reader_ep,
-    rds_proxy_endpoint      as _proxy_ep,
+)
+from mockmesh.interceptors.sql.common import (
+    rds_endpoint as _endpoint,
+)
+from mockmesh.interceptors.sql.common import (
+    rds_event_subscription_arn as _es_arn,
+)
+from mockmesh.interceptors.sql.common import (
+    rds_instance_arn as _instance_arn,
+)
+from mockmesh.interceptors.sql.common import (
+    rds_option_group_arn as _og_arn,
+)
+from mockmesh.interceptors.sql.common import (
+    rds_param_group_arn as _pg_arn,
+)
+from mockmesh.interceptors.sql.common import (
+    rds_proxy_arn as _proxy_arn,
+)
+from mockmesh.interceptors.sql.common import (
+    rds_proxy_endpoint as _proxy_ep,
+)
+from mockmesh.interceptors.sql.common import (
+    rds_snapshot_arn as _snap_arn,
+)
+from mockmesh.interceptors.sql.common import (
+    rds_subnet_group_arn as _sg_arn,
 )
 
 if TYPE_CHECKING:
     from mockmesh.storage.manager import StorageManager
 
 
-def handle_rds(sm: "StorageManager", req: dict, operation: str) -> Optional[dict]:  # noqa: C901
-    bd = parse_json_body(req)
+def handle_rds(sm: "StorageManager", req: dict, operation: str,  # noqa: C901
+               params: Optional[dict] = None) -> Optional[dict]:
+    bd = params if params is not None else api_params(req)
 
     if operation == "CreateDBInstance":
         ident   = bd.get("DBInstanceIdentifier", "mock-db")

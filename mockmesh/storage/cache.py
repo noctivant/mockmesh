@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-import threading
-from pathlib import Path
-
 from mockmesh.storage.nosql import NoSQLStorage
 from mockmesh.storage.utils import route_subdir
 
@@ -14,16 +11,11 @@ _CACHE_ROUTES: list = [
 
 
 class CacheStorage(NoSQLStorage):
+    """ElastiCache / Redis data in ``<workspace>/cache/`` (same guarantees as :class:`NoSQLStorage`)."""
 
     backend_type = "cache"
-
-    def __init__(self, root: Path) -> None:
-        from mockmesh.storage.base import BaseStorage
-        BaseStorage.__init__(self, root)
-        self._store_dir = root / "cache"
-        self._locks: dict = {}
-        self._global_lock = threading.Lock()
+    _subdir = "cache"
 
     @staticmethod
-    def _route_subdir(collection: str) -> str:
+    def _route_subdir(collection: str) -> str:  # type: ignore[override]
         return route_subdir(collection, _CACHE_ROUTES)

@@ -2,15 +2,16 @@ from __future__ import annotations
 
 import re
 import uuid
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Optional
+from urllib.parse import parse_qs, urlsplit
 
-from mockmesh.interceptors.azure.utils import _enc, _get_body, _safe_json
+from mockmesh.interceptors.azure.odata import FilterError, compile_filter
+from mockmesh.interceptors.azure.utils import _JSON_HDR, _enc, _get_body, _safe_json
 from mockmesh.interceptors.responses import FakeAzureResponse
 
 if TYPE_CHECKING:
     from mockmesh.storage.manager import StorageManager
 
-_JSON_HDR = {"Content-Type": "application/json"}
 
 _ENTITY_RE = re.compile(
     r"\(PartitionKey='([^']*)',\s*RowKey='([^']*)'\)")
@@ -19,78 +20,6 @@ _TABLE_DEL_RE = re.compile(r"/Tables\('([^']*)'\)")
 
 def _entity_key(pk: str, rk: str) -> str:
     return pk + "|" + rk
-
-
-class _CtxMixin:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_: Any) -> None:
-        self.close()  # type: ignore[attr-defined]
-
-
-class _MockTableClient(_CtxMixin):
-    def __init__(self, table_name: str, storage: Any) -> None:
-        self._table = table_name
-        self._storage = storage
-
-    def _col(self) -> str:
-        return f"aztbl_{self._table}"
-
-    def create_entity(self, entity: dict) -> dict:
-        pk = entity["PartitionKey"]
-        rk = entity["RowKey"]
-        key = _entity_key(pk, rk)
-        self._storage.nosql.put(self._col(), key, entity)
-        return entity
-
-    def get_entity(self, partition_key: str, row_key: str) -> dict:
-        key = _entity_key(partition_key, row_key)
-        item = self._storage.nosql.get(self._col(), key)
-        if not item:
-            raise Exception("ResourceNotFoundError")
-        return item
-
-    def upsert_entity(self, entity: dict) -> dict:
-        pk = entity["PartitionKey"]
-        rk = entity["RowKey"]
-        key = _entity_key(pk, rk)
-        self._storage.nosql.put(self._col(), key, entity)
-        return entity
-
-    def delete_entity(self, partition_key: str, row_key: str) -> None:
-        key = _entity_key(partition_key, row_key)
-        self._storage.nosql.delete(self._col(), key)
-
-    def query_entities(self, filter: str = None) -> list:  # noqa: A002
-        return [r["value"] for r in self._storage.nosql.list(self._col())]
-
-    def list_entities(self) -> list:
-        return [r["value"] for r in self._storage.nosql.list(self._col())]
-
-    def close(self) -> None:
-        pass
-
-
-class _MockTableServiceClient(_CtxMixin):
-    def __init__(self, storage: Any) -> None:
-        self._storage = storage
-
-    def create_table(self, name: str) -> _MockTableClient:
-        self._storage.nosql.put("aztbl__tables", name, {"TableName": name})
-        return _MockTableClient(name, self._storage)
-
-    def delete_table(self, name: str) -> None:
-        self._storage.nosql.delete("aztbl__tables", name)
-
-    def list_tables(self) -> list:
-        return [r["value"] for r in self._storage.nosql.list("aztbl__tables")]
-
-    def get_table_client(self, name: str) -> _MockTableClient:
-        return _MockTableClient(name, self._storage)
-
-    def close(self) -> None:
-        pass
 
 
 def handle_table(
@@ -153,8 +82,17 @@ def handle_table(
         return FakeAzureResponse(201, _JSON_HDR, _enc(entity))
 
     if method == "GET" and table_name:
-        items = sm.nosql.list(col)
-        return FakeAzureResponse(200, _JSON_HDR,
-                                 _enc({"value": [r["value"] for r in items]}))
+        query = parse_qs(urlsplit(url).query)
+        try:
+            matches = compile_filter((query.get("$filter") or [""])[0])
+        except FilterError as exc:
+            err = {"odata.error": {"code": "InvalidInput", "message": {"lang": "en-US", "value": str(exc)}}}
+            return FakeAzureResponse(400, _JSON_HDR, _enc(err))
+        entities = [r["value"] for r in sm.nosql.list(col) if matches(r["value"])]
+        select = [f.strip() for f in (query.get("$select") or [""])[0].split(",") if f.strip()]
+        if select:
+            keep = set(select) | {f"{f}@odata.type" for f in select}
+            entities = [{k: v for k, v in e.items() if k in keep} for e in entities]
+        return FakeAzureResponse(200, _JSON_HDR, _enc({"value": entities}))
 
     return None

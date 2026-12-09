@@ -1,162 +1,204 @@
+"""Azure Storage Queue emulator (REST/XML, as sent by ``azure-storage-queue``).
+
+Queues: create, delete, metadata/properties, list. Messages: send (with
+initial visibility timeout and TTL), receive (hides messages for the
+visibility timeout, increments the dequeue count, issues a pop receipt),
+peek, update, delete and clear. Sending to a queue that was never created
+creates it (lenient, like the former fake client). Messages are stored in the
+``azq_<queue>`` collection.
+"""
 from __future__ import annotations
 
+import email.utils
 import time
 import uuid
-from typing import TYPE_CHECKING, Any, Optional
+import xml.etree.ElementTree as ET
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from urllib.parse import parse_qs, urlsplit
 
-from mockmesh.interceptors.azure.utils import _enc, _get_body
+from mockmesh.interceptors.azure.utils import _get_body
 from mockmesh.interceptors.responses import FakeAzureResponse
 
 if TYPE_CHECKING:
     from mockmesh.storage.manager import StorageManager
 
-_JSON_HDR = {"Content-Type": "application/json"}
+_XML = {"Content-Type": "application/xml"}
+_QUEUES = "azq__queues"
+_DEFAULT_TTL = 7 * 24 * 3600
 
 
-class _CtxMixin:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_: Any) -> None:
-        self.close()  # type: ignore[attr-defined]
+def _http_date(ts: float) -> str:
+    return email.utils.formatdate(ts, usegmt=True)
 
 
-class _MockQueueMessage:
-    def __init__(self, msg_id: str, content: str, **kwargs: Any) -> None:
-        self.id = msg_id
-        self.content = content
-        self.inserted_on = kwargs.get("inserted_on", time.time())
-        self.expires_on = kwargs.get("expires_on", time.time() + 604800)
-        self.dequeue_count = kwargs.get("dequeue_count", 0)
-        self.pop_receipt = kwargs.get("pop_receipt", str(uuid.uuid4()))
+def _xml(root: ET.Element) -> bytes:
+    return b'<?xml version="1.0" encoding="utf-8"?>' + ET.tostring(root)
 
 
-class _MockQueueClient(_CtxMixin):
-    def __init__(self, queue_name: str, storage: Any) -> None:
-        self._queue = queue_name
-        self._storage = storage
+def _sub(parent: ET.Element, tag: str, text: Any = None) -> ET.Element:
+    el = ET.SubElement(parent, tag)
+    if text is not None:
+        el.text = str(text)
+    return el
 
-    def send_message(self, content: Any) -> _MockQueueMessage:
-        q_key = f"azq_{self._queue}"
-        msg_id = str(uuid.uuid4())
-        body = content if isinstance(content, str) else str(content)
-        pop_receipt = str(uuid.uuid4())
-        now = time.time()
-        self._storage.nosql.put(q_key, msg_id, {
-            "MessageId": msg_id, "Body": body, "status": "queued",
-            "insert_time": now, "expiry_time": now + 604800,
-            "pop_receipt": pop_receipt, "dequeue_count": 0,
-        })
-        return _MockQueueMessage(msg_id, body, pop_receipt=pop_receipt)
 
-    def receive_messages(self, max_messages: int = 1) -> list:
-        q_key = f"azq_{self._queue}"
-        records = self._storage.nosql.query(q_key, status="queued")
-        result = []
-        for rec in records[:max_messages]:
-            val = rec["value"]
-            dc = val.get("dequeue_count", 0) + 1
-            pop = str(uuid.uuid4())
-            self._storage.nosql.put(
-                q_key, rec["key"], {**val, "status": "locked",
-                                    "dequeue_count": dc, "pop_receipt": pop})
-            result.append(_MockQueueMessage(
-                rec["key"], val.get("Body", ""),
-                inserted_on=val.get("insert_time", 0),
-                expires_on=val.get("expiry_time", 0),
-                dequeue_count=dc, pop_receipt=pop,
-            ))
-        return result
+def _error(status: int, code: str, message: str) -> FakeAzureResponse:
+    body = f'<?xml version="1.0" encoding="utf-8"?><Error><Code>{code}</Code><Message>{message}</Message></Error>'
+    return FakeAzureResponse(status, {**_XML, "x-ms-error-code": code}, body.encode())
 
-    def delete_message(self, message: Any) -> None:
-        q_key = f"azq_{self._queue}"
-        msg_id = message.id if hasattr(message, "id") else str(message)
-        self._storage.nosql.delete(q_key, msg_id)
 
-    def peek_messages(self, max_messages: int = 1) -> list:
-        q_key = f"azq_{self._queue}"
-        records = self._storage.nosql.query(q_key, status="queued")
-        return [
-            _MockQueueMessage(rec["key"], rec["value"].get("Body", ""),
-                              inserted_on=rec["value"].get("insert_time", 0),
-                              expires_on=rec["value"].get("expiry_time", 0),
-                              dequeue_count=rec["value"].get("dequeue_count", 0))
-            for rec in records[:max_messages]
-        ]
+def _int(query: Dict[str, str], key: str, default: int) -> int:
+    try:
+        return int(query.get(key, default))
+    except (TypeError, ValueError):
+        return default
 
-    def clear_messages(self) -> None:
-        q_key = f"azq_{self._queue}"
-        for rec in self._storage.nosql.list(q_key):
-            self._storage.nosql.delete(q_key, rec["key"])
 
-    def close(self) -> None:
-        pass
+def _message_text(raw: bytes) -> Optional[str]:
+    if not raw:
+        return None
+    try:
+        el = ET.fromstring(raw).find("MessageText")
+    except ET.ParseError:
+        return raw.decode("utf-8", errors="replace")
+    return (el.text or "") if el is not None else None
+
+
+def _visible(sm: "StorageManager", queue: str, now: float) -> List[Dict[str, Any]]:
+    records = [r["value"] for r in sm.nosql.list(f"azq_{queue}")]
+    alive = [m for m in records if m.get("expiry_time", now + 1) > now]
+    return sorted((m for m in alive if m.get("visible_at", 0) <= now), key=lambda m: m.get("insert_time", 0))
+
+
+def _ensure_queue(sm: "StorageManager", queue: str) -> bool:
+    """Create ``queue`` if needed; ``True`` if it was created."""
+    if sm.nosql.get(_QUEUES, queue) is not None:
+        return False
+    sm.nosql.put(_QUEUES, queue, {"name": queue, "created": time.time(), "metadata": {}})
+    return True
 
 
 def handle_storage_queue(
     sm: "StorageManager", parsed: dict, request: object,
     method: str, url: str, tpl: dict,
 ) -> Optional[FakeAzureResponse]:
-    queue_name = parsed["container"]
-    q_key = f"azq_{queue_name}"
+    parts = urlsplit(url)
+    query = {k: v[0] for k, v in parse_qs(parts.query, keep_blank_values=True).items()}
+    segments = [s for s in parts.path.split("/") if s]
+    now = time.time()
 
-    if method == "POST" and "/messages" in url:
-        raw = _get_body(request)
-        msg_id = str(uuid.uuid4())
-        content = raw.decode("utf-8", errors="replace") if raw else ""
-        now = time.time()
-        pop_receipt = str(uuid.uuid4())
-        sm.nosql.put(q_key, msg_id, {
-            "MessageId": msg_id, "Body": content, "status": "queued",
-            "insert_time": now, "expiry_time": now + 604800,
-            "pop_receipt": pop_receipt, "dequeue_count": 0,
-        })
-        status = tpl.get("POST", {}).get("status", 201)
-        resp = {"QueueMessagesList": [{"MessageId": msg_id,
-                "InsertionTime": now, "ExpirationTime": now + 604800,
-                "PopReceipt": pop_receipt}]}
-        return FakeAzureResponse(status, _JSON_HDR, _enc(resp))
+    if not segments:
+        if query.get("comp") == "list":
+            return _list_queues(sm, url, query.get("prefix", ""))
+        return FakeAzureResponse(200, _XML, b'<?xml version="1.0" encoding="utf-8"?><StorageServiceProperties/>')
 
-    if method == "GET" and "/messages" in url:
-        records = sm.nosql.query(q_key, status="queued")
-        num = 1
-        if "numofmessages=" in url:
-            try:
-                num = int(url.split("numofmessages=")[1].split("&")[0])
-            except (ValueError, IndexError):
-                num = 1
-        result = []
-        for rec in records[:num]:
-            val = rec["value"]
-            dc = val.get("dequeue_count", 0) + 1
-            pop = str(uuid.uuid4())
-            sm.nosql.put(q_key, rec["key"],
-                         {**val, "status": "locked",
-                          "dequeue_count": dc, "pop_receipt": pop})
-            result.append({"MessageId": rec["key"], "MessageText": val.get("Body", ""),
-                           "DequeueCount": dc, "PopReceipt": pop})
-        status = tpl.get("GET", {}).get("status", 200)
-        return FakeAzureResponse(status, _JSON_HDR, _enc({"QueueMessagesList": result}))
+    queue = segments[0]
+    if len(segments) == 1:
+        return _queue_operation(sm, queue, method, query, request)
+    if segments[1] != "messages":
+        return None
+    _ensure_queue(sm, queue)
+    col = f"azq_{queue}"
 
-    if method == "DELETE" and "/messages/" in url:
-        parts = url.rstrip("/").split("/")
-        msg_id = parts[-1].split("?")[0]
-        sm.nosql.delete(q_key, msg_id)
-        return FakeAzureResponse(204, {}, b"")
+    if len(segments) == 2:
+        if method == "POST":
+            text = _message_text(_get_body(request)) or ""
+            ttl = _int(query, "messagettl", _DEFAULT_TTL)
+            msg = {
+                "MessageId": str(uuid.uuid4()), "Body": text, "status": "queued",
+                "insert_time": now, "expiry_time": now + (ttl if ttl > 0 else 10 ** 9),
+                "visible_at": now + _int(query, "visibilitytimeout", 0),
+                "pop_receipt": str(uuid.uuid4()), "dequeue_count": 0,
+            }
+            sm.nosql.put(col, msg["MessageId"], msg)
+            return FakeAzureResponse(201, _XML, _xml(_messages_xml([msg], peek=False, text=False)))
+        if method == "GET":
+            count = max(1, min(32, _int(query, "numofmessages", 1)))
+            batch = _visible(sm, queue, now)[:count]
+            if query.get("peekonly", "").lower() == "true":
+                return FakeAzureResponse(200, _XML, _xml(_messages_xml(batch, peek=True)))
+            hide = _int(query, "visibilitytimeout", 30)
+            for msg in batch:
+                msg.update(dequeue_count=msg.get("dequeue_count", 0) + 1, pop_receipt=str(uuid.uuid4()),
+                           visible_at=now + hide, status="invisible")
+                sm.nosql.put(col, msg["MessageId"], msg)
+            return FakeAzureResponse(200, _XML, _xml(_messages_xml(batch, peek=False)))
+        if method == "DELETE":
+            sm.nosql.drop(col)
+            return FakeAzureResponse(204, {}, b"")
+        return None
 
-    if method == "PUT":
-        return FakeAzureResponse(201, {}, b"")
-
+    msg_id = segments[2]
+    msg = sm.nosql.get(col, msg_id)
+    if msg is None:
+        return _error(404, "MessageNotFound", "The specified message does not exist.")
     if method == "DELETE":
-        for rec in sm.nosql.list(q_key):
-            sm.nosql.delete(q_key, rec["key"])
+        sm.nosql.delete(col, msg_id)
         return FakeAzureResponse(204, {}, b"")
-
-    if method == "GET":
-        count = len(sm.nosql.query(q_key, status="queued"))
-        return FakeAzureResponse(200, {
-            **_JSON_HDR,
-            "x-ms-approximate-messages-count": str(count),
-        }, b"")
-
+    if method == "PUT":
+        text = _message_text(_get_body(request))
+        if text is not None:
+            msg["Body"] = text
+        msg.update(pop_receipt=str(uuid.uuid4()), visible_at=now + _int(query, "visibilitytimeout", 0))
+        msg["status"] = "queued" if msg["visible_at"] <= now else "invisible"
+        sm.nosql.put(col, msg_id, msg)
+        return FakeAzureResponse(204, {"x-ms-popreceipt": msg["pop_receipt"],
+                                       "x-ms-time-next-visible": _http_date(msg["visible_at"])}, b"")
     return None
+
+
+def _queue_operation(sm: "StorageManager", queue: str, method: str, query: Dict[str, str],
+                     request: object) -> Optional[FakeAzureResponse]:
+    comp = query.get("comp", "")
+    if method == "PUT" and comp == "metadata":
+        _ensure_queue(sm, queue)
+        record = sm.nosql.get(_QUEUES, queue) or {}
+        headers = dict(getattr(request, "headers", {}) or {})
+        record["metadata"] = {k[10:]: v for k, v in headers.items() if k.lower().startswith("x-ms-meta-")}
+        sm.nosql.put(_QUEUES, queue, record)
+        return FakeAzureResponse(204, {}, b"")
+    if method == "PUT":
+        return FakeAzureResponse(201 if _ensure_queue(sm, queue) else 204, {}, b"")
+    if method == "DELETE":
+        sm.nosql.delete(_QUEUES, queue)
+        sm.nosql.drop(f"azq_{queue}")
+        return FakeAzureResponse(204, {}, b"")
+    if method in ("GET", "HEAD"):
+        record = sm.nosql.get(_QUEUES, queue)
+        if record is None and not sm.nosql.list(f"azq_{queue}"):
+            return _error(404, "QueueNotFound", "The specified queue does not exist.")
+        count = len(_visible(sm, queue, time.time()))
+        headers = {"x-ms-approximate-messages-count": str(count)}
+        for key, value in ((record or {}).get("metadata") or {}).items():
+            headers[f"x-ms-meta-{key}"] = value
+        return FakeAzureResponse(200, headers, b"")
+    return None
+
+
+def _messages_xml(messages: List[Dict[str, Any]], peek: bool, text: bool = True) -> ET.Element:
+    root = ET.Element("QueueMessagesList")
+    for msg in messages:
+        el = _sub(root, "QueueMessage")
+        _sub(el, "MessageId", msg["MessageId"])
+        _sub(el, "InsertionTime", _http_date(msg.get("insert_time", 0)))
+        _sub(el, "ExpirationTime", _http_date(msg.get("expiry_time", 0)))
+        if not peek:
+            _sub(el, "PopReceipt", msg.get("pop_receipt", ""))
+            _sub(el, "TimeNextVisible", _http_date(msg.get("visible_at", 0)))
+        if text:
+            _sub(el, "DequeueCount", msg.get("dequeue_count", 0))
+            _sub(el, "MessageText", msg.get("Body", ""))
+    return root
+
+
+def _list_queues(sm: "StorageManager", url: str, prefix: str) -> FakeAzureResponse:
+    parts = urlsplit(url)
+    root = ET.Element("EnumerationResults", ServiceEndpoint=f"{parts.scheme}://{parts.netloc}/")
+    if prefix:
+        _sub(root, "Prefix", prefix)
+    queues = _sub(root, "Queues")
+    for record in sorted((r["value"] for r in sm.nosql.list(_QUEUES)), key=lambda r: r["name"]):
+        if record["name"].startswith(prefix):
+            _sub(_sub(queues, "Queue"), "Name", record["name"])
+    _sub(root, "NextMarker")
+    return FakeAzureResponse(200, _XML, _xml(root))

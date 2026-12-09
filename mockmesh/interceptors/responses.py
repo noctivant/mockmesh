@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Generator, Iterator, Optional
+from typing import Any, Generator, Optional
+
+from mockmesh.core.call import Reply
 
 
 class FakeHTTPBody:
@@ -45,62 +47,37 @@ def add_metadata(body: dict, status: int = 200) -> dict:
     return result
 
 
-class FakeAzureResponse:
-    class _FakeRequest:
-        def __init__(self, method: str = "PUT") -> None:
-            self.method  = method
-            self.url     = "https://management.azure.com/mock"
-            self.headers: dict = {}
-            self.body    = None
+class FakeAzureResponse(Reply):
+    """What the Azure emulators return: a :class:`~mockmesh.core.call.Reply`.
 
-    def __init__(self, status: int, headers: dict, body: bytes,
-                 method: str = "PUT") -> None:
-        self.status_code      = status
-        self.headers          = headers
-        self._body            = body
-        self.content_type     = headers.get("Content-Type", "application/json")
-        self.internal_request = None
+    The extra attributes (``status_code``, ``content``, ``text()`` …) keep
+    code written against the former azure-core-level response working.
+    """
 
-        self.request           = self._FakeRequest(method)
-        self.http_response     = self
-        self.context: dict     = {}
-        self.content           = body
+    def __init__(self, status: int, headers: dict, body: Any, method: str = "PUT") -> None:
+        super().__init__(int(status), dict(headers or {}), body)
+        self.method = method
 
+    @property
+    def status_code(self) -> int:
+        return self.status
 
-        self.is_closed           = True
-        self.is_stream_consumed  = True
-
-    def body(self) -> bytes:
-        return self._body
+    @property
+    def content_type(self) -> str:
+        return self.headers.get("Content-Type", "application/json")
 
     def read(self) -> bytes:
-        return self._body
+        return self.content
 
     def text(self, encoding: Optional[str] = None) -> str:
-        return self._body.decode(encoding or "utf-8")
+        return self.content.decode(encoding or "utf-8")
 
     def json(self) -> Any:
-        return json.loads(self._body or b"{}")
-
-    def iter_bytes(self, chunk_size: Optional[int] = None) -> Iterator[bytes]:
-        if self._body:
-            yield self._body
-
-    def iter_raw(self, chunk_size: Optional[int] = None) -> Iterator[bytes]:
-        if self._body:
-            yield self._body
-
-    def iter_text(self, chunk_size: Optional[int] = None) -> Iterator[str]:
-        if self._body:
-            yield self._body.decode("utf-8", errors="replace")
-
-    def stream_download(self, pipeline: Any = None, **kwargs: Any) -> Iterator[bytes]:
-        if self._body:
-            yield self._body
+        return json.loads(self.content or b"{}")
 
     def raise_for_status(self) -> None:
-        if self.status_code >= 400:
-            raise Exception(f"Azure mock HTTP {self.status_code}")
+        if self.status >= 400:
+            raise Exception(f"Azure mock HTTP {self.status}")
 
     def close(self) -> None:
         pass

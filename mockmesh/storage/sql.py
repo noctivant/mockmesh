@@ -14,6 +14,20 @@ _log = get_logger("storage.sql")
 _write_lock = threading.Lock()
 
 
+def _enable_wal(conn: sqlite3.Connection, attempts: int = 50) -> None:
+    """Switch to WAL; several processes starting at once may briefly hold the lock."""
+    import time
+
+    for attempt in range(attempts):
+        try:
+            conn.execute("PRAGMA journal_mode=WAL")
+            return
+        except sqlite3.OperationalError as exc:
+            if "locked" not in str(exc) or attempt == attempts - 1:
+                raise
+            time.sleep(0.05 * (attempt + 1))
+
+
 class SQLStorage(BaseStorage):
 
     backend_type = "sql"
@@ -29,12 +43,22 @@ class SQLStorage(BaseStorage):
 
     def initialize(self) -> None:
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(str(self._db_path), check_same_thread=False)
+        # timeout = how long to wait for another process holding the database lock
+        self._conn = sqlite3.connect(str(self._db_path), check_same_thread=False, timeout=30)
         self._conn.row_factory = sqlite3.Row
-        self._conn.execute("PRAGMA journal_mode=WAL")
+        _enable_wal(self._conn)
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._ready = True
         _log.info("SQLStorage ready", extra={"mm_db": str(self._db_path)})
+
+    def clear(self) -> None:
+        if not self._conn:
+            return
+        with _write_lock:
+            rows = self._conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+            for row in rows:
+                self._conn.execute(f'DROP TABLE IF EXISTS "{row[0]}"')
+            self._conn.commit()
 
     def close(self) -> None:
         if self._conn:

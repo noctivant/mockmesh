@@ -1,35 +1,67 @@
 from __future__ import annotations
 
-import json
+import logging
+import os
 import re
-from pathlib import Path
-from typing import TYPE_CHECKING, Any, Optional
-from urllib.parse import urlparse, parse_qs, unquote
+from typing import TYPE_CHECKING, Any, Optional, Tuple
+from urllib.parse import parse_qs, unquote, urlparse
 
-import requests.models
-
-from mockmesh.core.fallback import FallbackConfig, safe_intercept
+from mockmesh.config.loader import DEFAULTS_DIR, load_json
+from mockmesh.config.validation import MATCH_FIELDS
+from mockmesh.core.call import Headers, Reply, annotate
 from mockmesh.core.logger import get_logger
-from mockmesh.interceptors.common import (
-    parse_request_body,
-    decode_json,
-    encode_response,
-    cloud_provider_for_url,
-)
-from mockmesh.interceptors.gcp.storage       import handle_gcs, handle_gcs_bucket, _RAW_KEY
-from mockmesh.interceptors.gcp.pubsub        import handle_pubsub
+from mockmesh.interceptors.common import cloud_provider_for_url, decode_json
+from mockmesh.interceptors.gcp.firestore import handle_firestore
+from mockmesh.interceptors.gcp.pubsub import handle_pubsub
 from mockmesh.interceptors.gcp.secretmanager import handle_secret_manager
-from mockmesh.interceptors.gcp.firestore     import handle_firestore
-from mockmesh.interceptors.loader            import load_json
-from mockmesh.plugins.base                   import BasePlugin
+from mockmesh.interceptors.gcp.storage import (
+    _RAW_KEY,
+    UploadSessions,
+    handle_gcs,
+    handle_gcs_bucket,
+    handle_gcs_upload,
+)
+from mockmesh.interceptors.http import http_call, reply_from_rule
+from mockmesh.interceptors.transport import PASSTHROUGH, HttpRequest, transport
+from mockmesh.plugins.base import BasePlugin
 
 if TYPE_CHECKING:
     from mockmesh.response.engine import ResponseEngine
-    from mockmesh.storage.manager import StorageManager
 
 _log = get_logger("interceptors.gcp")
 
-_DEFAULTS_JSON = Path(__file__).parent.parent.parent / "defaults" / "gcp.json"
+def _install_credentials_fallback(plugin: "GcpInterceptor") -> None:
+    """Without Application Default Credentials, clients get anonymous ones instead of failing."""
+    try:
+        import google.auth
+        from google.auth import exceptions
+    except ImportError:
+        return
+    real_default = google.auth.default
+
+    auth_log = logging.getLogger("google.auth._default")
+
+    def default(*args: Any, **kwargs: Any) -> Tuple[Any, Optional[str]]:
+        # google-auth warns "Authentication failed using Compute Engine …" right before it
+        # gives up – misleading here, since MockMesh then supplies credentials.
+        auth_log.addFilter(_drop_gce_warning)
+        try:
+            return real_default(*args, **kwargs)
+        except exceptions.DefaultCredentialsError:
+            from google.auth.credentials import AnonymousCredentials
+
+            project = os.environ.get("GOOGLE_CLOUD_PROJECT") or os.environ.get("GCLOUD_PROJECT") or "mock-project"
+            _log.debug("No Application Default Credentials – using anonymous Google credentials",
+                       extra={"mm_project": project})
+            return AnonymousCredentials(), project
+        finally:
+            auth_log.removeFilter(_drop_gce_warning)
+
+    plugin._patches.patch(google.auth, "default", default)
+
+
+def _drop_gce_warning(record: logging.LogRecord) -> bool:
+    return "Compute Engine" not in record.getMessage()
 
 
 def _is_gcp_url(url: str) -> bool:
@@ -48,7 +80,16 @@ def _is_auth_url_static(url: str) -> bool:
 
 
 def _is_metadata_url(url: str) -> bool:
-    return "metadata.google.internal" in url
+    return "metadata.google.internal" in url or "169.254.169.254" in url
+
+
+_METADATA_HOSTS = ("metadata.google.internal", "169.254.169.254")
+
+
+def _is_gce_metadata_request(request: HttpRequest) -> bool:
+    """google-auth probing the GCE metadata server (AWS/Azure use the same IP without this header)."""
+    return request.host.split(":")[0] in _METADATA_HOSTS and \
+        str(request.headers.get("Metadata-Flavor", "")).lower() == "google"
 
 
 def _mock_auth_response(url: str, defaults: dict) -> dict:
@@ -63,7 +104,20 @@ def _mock_auth_response(url: str, defaults: dict) -> dict:
     return auth.get("token", {})
 
 
-def _parse_gcp_url(url: str) -> dict:
+def _secret_operation(has_secret: bool, versions: bool, version: str, verb: str, method: str) -> str:
+    """Secret Manager REST path -> operation (``access``, ``disable``, ``listVersions`` …)."""
+    if verb:
+        return verb  # addVersion, access, disable, enable, destroy, getIamPolicy …
+    if version:
+        return "getVersion"
+    if versions:
+        return "listVersions"
+    if has_secret:
+        return {"PATCH": "update", "DELETE": "delete"}.get(method, "get")
+    return "create" if method == "POST" else "list"
+
+
+def _parse_gcp_url(url: str, method: str = "GET") -> dict:
     out: dict = {
         "svc": "other", "project": "mock-project",
         "resource": "", "name": "", "sub_op": "",
@@ -81,11 +135,20 @@ def _parse_gcp_url(url: str) -> dict:
         out["svc"]      = "storage"
         out["resource"] = "objects"
 
+        out["upload"] = path.startswith("/upload/")
         m_obj = re.search(r"/b/([^/?]+)/o(?:/([^?]*))?", path)
         if m_obj:
-            out["name"]    = m_obj.group(1) or ""
+            out["name"]    = unquote(m_obj.group(1) or "")
             raw_obj        = m_obj.group(2) or ""
-            if not raw_obj:
+            for marker, op in (("/rewriteTo/b/", "rewrite"), ("/copyTo/b/", "copy")):
+                if marker in raw_obj:  # names are %-encoded, so the marker is unambiguous
+                    raw_obj, _, dest = raw_obj.partition(marker)
+                    dest_bucket, _, dest_name = dest.partition("/o/")
+                    out["copy"] = {"op": op, "bucket": unquote(dest_bucket), "name": unquote(dest_name)}
+            if raw_obj.endswith("/compose"):
+                raw_obj = raw_obj[: -len("/compose")]
+                out["copy"] = {"op": "compose"}
+            if not raw_obj and not out["upload"]:
                 raw_obj = (qs.get("name") or [""])[0]
             out["sub_op"]  = unquote(raw_obj)
         else:
@@ -116,16 +179,15 @@ def _parse_gcp_url(url: str) -> dict:
 
     if "secretmanager.googleapis.com" in url:
         out["svc"] = "secretmanager"
-        m = re.search(r"/projects/([^/]+)/secrets/([^/:?]*)", path)
+        out["version"] = ""
+        m = re.search(r"/projects/([^/]+)(?:/locations/[^/]+)?/secrets(?:/([^/:]+))?(/versions)?"
+                      r"(?:/([^/:]+))?(?::([A-Za-z]+))?/?$", path)
         if m:
             out["project"] = m.group(1)
-            out["name"]    = m.group(2)
-        if ":" in path:
-            out["sub_op"] = path.rsplit(":", 1)[-1].split("?")[0]
-        elif "/versions/" in path:
-            m2 = re.search(r"/versions/([^/:?]*)", path)
-            if m2:
-                out["sub_op"] = m2.group(1)
+            out["name"]    = m.group(2) or ""
+            out["version"] = m.group(4) or ""
+            out["sub_op"]  = _secret_operation(bool(m.group(2)), bool(m.group(3)), m.group(4) or "",
+                                               m.group(5) or "", method)
         return out
 
     if "firestore.googleapis.com" in url:
@@ -166,12 +228,11 @@ def _parse_gcp_url(url: str) -> dict:
     return out
 
 
-def _default_gcp_body(parsed: dict, method: str, defaults: dict) -> dict:
+def _default_gcp_body(parsed: dict, method: str, defaults: dict) -> Optional[dict]:
     svc     = parsed["svc"]
     svc_map = defaults.get(svc, {})
     resource = parsed.get("resource", "")
     name     = parsed.get("name", "")
-    sub_op   = parsed.get("sub_op", "")
 
     for key in (
         f"{resource}_{method.lower()}",
@@ -184,118 +245,132 @@ def _default_gcp_body(parsed: dict, method: str, defaults: dict) -> dict:
                 resp["name"] = name
             return resp
 
-    return {"mocked": True, "service": svc}
+    return None
 
 
-class FakeGCPResponse:
-    def __init__(self, status: int, headers: dict, body: bytes) -> None:
-        self.status_code = status
-        self.headers     = {"Content-Type": "application/json", **headers}
-        self._body       = body
-        self.content     = body
-        self.encoding    = "utf-8"
-
-    @property
-    def text(self) -> str:
-        return self._body.decode("utf-8", errors="replace")
-
-    def json(self) -> Any:
-        return json.loads(self._body or b"{}")
-
-    def raise_for_status(self) -> None:
-        if self.status_code >= 400:
-            raise Exception(f"GCP mock HTTP {self.status_code}")
+def _operation_name(parsed: dict, method: str, url: str) -> str:
+    """Operation name used to match ``gcp`` rules (``{"service": ..., "operation": ...}``)."""
+    svc, resource, name, sub_op = parsed["svc"], parsed["resource"], parsed["name"], parsed["sub_op"]
+    if svc == "storage":
+        if parsed.get("copy"):
+            return parsed["copy"]["op"]
+        if resource == "buckets":
+            if method == "GET":
+                return "buckets_get" if name else "buckets_list"
+            return {"POST": "buckets_insert", "DELETE": "buckets_delete"}.get(method, "buckets_get")
+        if method == "GET":
+            return "get" if sub_op else "list"
+        return {"POST": "insert", "PUT": "insert", "DELETE": "delete"}.get(method, "get")
+    if sub_op and not sub_op.isdigit() and svc != "firestore":
+        return sub_op
+    if svc == "firestore":
+        if sub_op in ("runQuery", "batchWrite", "beginTransaction", "commit", "rollback"):
+            return sub_op
+        return {"GET": "getDocument" if sub_op else "listDocuments", "POST": "createDocument",
+                "PATCH": "updateDocument", "DELETE": "deleteDocument"}.get(method, "getDocument")
+    if method == "GET":
+        return "get" if name else "list"
+    return {"POST": "create", "PUT": "create", "PATCH": "update", "DELETE": "delete"}.get(method, "get")
 
 
 class GcpInterceptor(BasePlugin):
+    """Answers Google Cloud REST calls, whichever HTTP client library sends them.
+
+    Covers Cloud Storage, Pub/Sub, Secret Manager and Firestore (stateful),
+    plus auth/metadata endpoints and default bodies for BigQuery, Spanner,
+    GKE and Cloud Run. Requires no other provider to be enabled.
+    """
 
     name = "gcp"
+    rule_fields = MATCH_FIELDS["gcp"]
 
-    def __init__(self, response_engine: "ResponseEngine") -> None:
+    def __init__(self, response_engine: Optional["ResponseEngine"] = None) -> None:
         super().__init__(response_engine)
-        self._defaults: dict = load_json(_DEFAULTS_JSON, "map")
+        self.defaults = load_json(DEFAULTS_DIR / "gcp.json", "map")
+        self._uploads = UploadSessions()  # resumable Cloud Storage uploads in progress
 
-    def activate(
-        self,
-        config: dict,
-        *,
-        storage: Optional["StorageManager"] = None,
-        provider_defaults: Optional[dict] = None,
-        fallback_config: Optional[FallbackConfig] = None,
-        custom_handlers: Optional[dict] = None,
-        **_: Any,
-    ) -> None:
-        self.storage = storage
-        self._fallback_config = fallback_config
-        self._custom_handlers = custom_handlers if custom_handlers is not None else {}
-        if provider_defaults is not None:
-            self._defaults = provider_defaults.get("gcp", self._defaults)
+    def reset(self) -> None:
+        self._uploads.clear()
 
-        from mockmesh.interceptors.http import HttpInterceptor
-        interceptor = self
+    @property
+    def _defaults(self) -> dict:  # backwards compatibility
+        return self.defaults
 
-        def _gcp_dispatch(adapter_self: Any, request: Any, **kwargs: Any) -> Any:
-            url: str = getattr(request, "url", "") or ""
-            method: str = (getattr(request, "method", "GET") or "GET").upper()
-            return safe_intercept(
-                provider="gcp",
-                operation=f"{method} {url[:80]}",
-                handler_fn=interceptor._handle_request,
-                handler_args=(request, url, method),
-                fallback_config=interceptor._fallback_config,
-                generic_response=_make_response(200, {"Content-Type": "application/json"},
-                                                encode_response({"mocked": True, "service": "gcp"})),
-                custom_handlers=interceptor._custom_handlers,
-            )
+    def patch(self) -> None:
+        # The metadata probe is answered without "Metadata-Flavor: Google", so google-auth
+        # immediately knows it is not on GCE instead of waiting for network timeouts.
+        transport.add_route("gcp", lambda req: _is_gcp_url(req.url) or _is_gce_metadata_request(req), self.handle)
+        _install_credentials_fallback(self)
+        try:
+            from mockmesh.interceptors.gcp import grpc_channel
+        except ImportError:  # grpcio not installed – HTTP clients only
+            grpc_enabled = False
+        else:
+            grpc_enabled = grpc_channel.install(self)  # gRPC clients (Pub/Sub, Secret Manager …)
+        _log.info("GCP interceptor activated", extra={"mm_grpc": grpc_enabled})
 
-        HttpInterceptor.register_url_dispatcher("gcp", _is_gcp_url, _gcp_dispatch)
-        self._active = True
-        _log.info("GCP interceptor activated",
-                  extra={"mm_patched": "HttpInterceptor URL dispatch (gcp)"})
+    def unpatch(self) -> None:
+        transport.remove_route("gcp")
 
-    def deactivate(self) -> None:
-        if not self._active:
-            return
-        from mockmesh.interceptors.http import HttpInterceptor
-        HttpInterceptor.unregister_url_dispatcher("gcp")
-        self._active = False
-        _log.info("GCP interceptor deactivated")
+    def handle(self, request: HttpRequest, *, grpc_method: Optional[str] = None,
+               record_when: Optional[Any] = None) -> Any:
+        """Answer a Google API request – HTTP, or a gRPC call transcoded to its REST form."""
+        url, method = request.url, request.method
+        parsed = _parse_gcp_url(url, method)
+        operation = _operation_name(parsed, method, url)
+        aliases: tuple = (f"{method} {url}",)
+        context: dict = {"service": parsed["svc"], "operation": operation}
+        if grpc_method:  # "/google.pubsub.v1.Publisher/CreateTopic"
+            path = grpc_method.strip("/")
+            aliases = (path, path.replace("/", "."), *aliases)
+            context["grpc_method"] = grpc_method
+        call = http_call(
+            "gcp", request,
+            operation=f"{parsed['svc']}.{operation}", service=parsed["svc"],
+            fields={"service": parsed["svc"], "operation": operation},
+            aliases=aliases, context=context,
+        )
+        return self.intercept(
+            call.operation, self._handle_request, request, url, method,
+            call=call,
+            original=lambda: PASSTHROUGH,
+            generic=Reply(200, {}, {"mocked": True, "service": "gcp"}),
+            adapt=Reply.coerce,
+            from_rule=reply_from_rule,
+            rule_also=("http",),
+            record_when=record_when,
+        )
 
-    def _handle_request(self, request: Any, url: str, method: str) -> Any:
-        if _is_auth_url(url, self._defaults) or _is_metadata_url(url):
-            _log.info("GCP intercepted (auth/metadata)", extra={"mm_url": url[:80]})
-            body_bytes = encode_response(_mock_auth_response(url, self._defaults))
-            return _make_response(200, {"Content-Type": "application/json"}, body_bytes)
+    def _handle_request(self, request: Any, url: str, method: str) -> Reply:
+        if _is_auth_url(url, self.defaults) or _is_metadata_url(url):
+            annotate(source="auth")
+            return Reply(200, {}, _mock_auth_response(url, self.defaults))
 
-        raw_body  = parse_request_body(request)
+        raw_body = getattr(request, "body", b"") or b""
         body_data = decode_json(raw_body)
-        parsed    = _parse_gcp_url(url)
+        parsed = _parse_gcp_url(url, method)
+        headers = Headers(getattr(request, "headers", None) or {})
 
         result: Optional[Any] = None
-
-        if self.storage and self.storage._ready:
-            result = self._dispatch_storage(parsed, method, raw_body, body_data, url)
-
+        if self.storage_ready:
+            result = self._dispatch_storage(parsed, method, raw_body, body_data, url, headers)
+        annotate(source="state" if result is not None else "default")
+        if isinstance(result, Reply):
+            return result
+        if result is None and parsed["svc"] == "storage" and "alt=media" in url:
+            return Reply(200, {"Content-Type": "application/octet-stream"}, b"")  # like S3: an empty object
         if result is None:
-            result = _default_gcp_body(parsed, method, self._defaults)
+            result = _default_gcp_body(parsed, method, self.defaults)
+            if result is None:  # nothing known about this request: a made-up answer
+                annotate(source="generic")
+                result = {"mocked": True, "service": parsed["svc"]}
 
         if isinstance(result, dict) and _RAW_KEY in result:
-            raw_bytes  = result[_RAW_KEY]
-            ctype      = result.get("_content_type", "application/octet-stream")
-            _log.info("GCP intercepted (raw media)",
-                      extra={"mm_svc": parsed["svc"], "mm_url": url[:80]})
-            return _make_response(200, {"Content-Type": ctype}, raw_bytes)
+            ctype = result.get("_content_type", "application/octet-stream")
+            return Reply(200, {"Content-Type": ctype}, result[_RAW_KEY])
 
-        if isinstance(result, dict) and not result:
-            status = 204 if method == "DELETE" else 200
-        else:
-            status = 200
-
-        _log.info("GCP intercepted",
-                  extra={"mm_svc": parsed["svc"], "mm_method": method, "mm_url": url[:80]})
-
-        body_bytes = encode_response(result)
-        return _make_response(status, {"Content-Type": "application/json"}, body_bytes)
+        status = 204 if (isinstance(result, dict) and not result and method == "DELETE") else 200
+        return Reply(status, {"Content-Type": "application/json"}, result)
 
     def _dispatch_storage(
         self,
@@ -304,18 +379,25 @@ class GcpInterceptor(BasePlugin):
         raw_body: bytes,
         body_data: dict,
         url: str,
+        headers: Optional[Headers] = None,
     ) -> Optional[Any]:
         sm  = self.storage
+        headers = headers if headers is not None else Headers()
         svc = parsed["svc"]
         tpl = self._defaults.get(svc, {})
 
         if svc == "storage":
             bucket      = parsed["name"]
             object_name = parsed["sub_op"]
+            if not bucket and parsed["resource"] == "buckets" and method == "POST":
+                bucket = body_data.get("name", "") if isinstance(body_data, dict) else ""  # buckets.insert
             if not bucket:
                 return None
+            if parsed.get("upload"):
+                return handle_gcs_upload(sm, self._uploads, bucket, method, url, headers, raw_body, tpl)
             if parsed["resource"] == "objects":
-                return handle_gcs(sm, bucket, object_name, method, raw_body, tpl, url)
+                return handle_gcs(sm, bucket, object_name, method, raw_body, tpl, url,
+                                  headers=headers, copy=parsed.get("copy"), strict=self.strict)
             return handle_gcs_bucket(sm, bucket, method, tpl)
 
         if svc == "pubsub":
@@ -334,26 +416,15 @@ class GcpInterceptor(BasePlugin):
 
         if svc == "secretmanager":
             secret_id = parsed["name"]
-            sub_op    = parsed["sub_op"]
+            operation = parsed["sub_op"] or "get"
             if not secret_id:
                 qs        = parse_qs(urlparse(url).query)
                 secret_id = (qs.get("secretId") or [""])[0]
-            if sub_op in ("addVersion", "access", "listVersions",
-                          "disableVersion", "destroyVersion"):
-                operation = sub_op
-            elif sub_op and sub_op.isdigit():
-                operation = "getVersion"
-            elif not secret_id and method == "GET":
-                operation = "list"
-            elif not secret_id:
-                operation = "create"
-            else:
-                op_map = {"GET": "get", "DELETE": "delete",
-                          "PATCH": "addVersion", "POST": "create"}
-                operation = op_map.get(method, "get")
+            if not secret_id and operation == "list":
+                return handle_secret_manager(sm, parsed["project"], "", "list", body_data, tpl)
             return handle_secret_manager(
                 sm, parsed["project"], secret_id or "default-secret",
-                operation, body_data, tpl
+                operation, body_data, tpl, version=parsed.get("version", ""), strict=self.strict,
             )
 
         if svc == "firestore":
@@ -381,10 +452,3 @@ class GcpInterceptor(BasePlugin):
         return None
 
 
-def _make_response(status: int, headers: dict, body: bytes) -> Any:
-    resp             = requests.models.Response()
-    resp.status_code = status
-    resp.headers.update(headers)
-    resp._content    = body
-    resp.encoding    = "utf-8"
-    return resp

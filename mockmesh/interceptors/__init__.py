@@ -1,21 +1,25 @@
-from mockmesh.interceptors.aws import AwsInterceptor
-from mockmesh.interceptors.azure import AzureInterceptor
-from mockmesh.interceptors.gcp import GcpInterceptor
-from mockmesh.interceptors.http import HttpInterceptor
-from mockmesh.interceptors.streaming.kafka import KafkaInterceptor
-from mockmesh.interceptors.streaming.rabbitmq import RabbitMQInterceptor
-from mockmesh.interceptors.sql import SqlInterceptor
-from mockmesh.interceptors.nosql.mongodb import MongoDBInterceptor
-from mockmesh.interceptors.nosql.redis_cache import RedisInterceptor
+"""Built-in interceptors. Imported lazily so a missing SDK only disables its own provider."""
+from __future__ import annotations
 
-__all__ = [
-    "HttpInterceptor",
-    "AwsInterceptor",
-    "AzureInterceptor",
-    "GcpInterceptor",
-    "KafkaInterceptor",
-    "RabbitMQInterceptor",
-    "SqlInterceptor",
-    "MongoDBInterceptor",
-    "RedisInterceptor",
-]
+import importlib
+from typing import Any
+
+_EXPORTS = {
+    "HttpInterceptor": "mockmesh.interceptors.http",
+    "AwsInterceptor": "mockmesh.interceptors.aws",
+    "AzureInterceptor": "mockmesh.interceptors.azure",
+    "GcpInterceptor": "mockmesh.interceptors.gcp",
+    "KafkaInterceptor": "mockmesh.interceptors.streaming",
+    "RabbitMQInterceptor": "mockmesh.interceptors.streaming",
+    "SqlInterceptor": "mockmesh.interceptors.sql",
+    "MongoDBInterceptor": "mockmesh.interceptors.nosql",
+    "RedisInterceptor": "mockmesh.interceptors.nosql",
+}
+
+__all__ = list(_EXPORTS)
+
+
+def __getattr__(name: str) -> Any:
+    if name in _EXPORTS:
+        return getattr(importlib.import_module(_EXPORTS[name]), name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

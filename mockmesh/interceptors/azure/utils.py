@@ -2,10 +2,43 @@ from __future__ import annotations
 
 import json
 import time
-from typing import Any
+from typing import Any, Optional
+
+_JSON_HDR = {"Content-Type": "application/json"}
+
+
+def amqp_call(plugin: Any, service: str, operation: str, entity: str, emulate: Any, *,
+              kind: str, context: Optional[dict] = None, generic: Any = None, adapt: Any = None) -> Any:
+    """Run a Service Bus / Event Hubs operation through the shared pipeline.
+
+    Handlers are registered as ``register_handler("azure", "servicebus.receive", ...)``
+    (or ``"servicebus.receive:<queue>"``); rules match ``{"service", "operation", "entity"}``.
+    """
+    if plugin is None:
+        return emulate()
+    from mockmesh.core.call import Call
+
+    call = Call(provider="azure", operation=operation, service=service, target=entity, kind=kind,
+                fields={"service": service, "operation": operation, "entity": entity},
+                aliases=(f"{service}.{operation}", f"{service}.{operation}:{entity}"),
+                context={"service": service, "entity": entity, **(context or {})})
+    return plugin.intercept(operation, emulate, call=call, generic=generic, adapt=adapt,
+                            from_rule=lambda rule: adapt(rule.body) if adapt is not None else rule.body)
+
+
+class _CtxMixin:
+    """``with client:`` support for the fake Azure clients."""
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_: Any) -> None:
+        self.close()  # type: ignore[attr-defined]
 
 
 class MockAzureCredential:
+    """Credential usable with any Azure SDK client while MockMesh is active."""
+
 
     _TOKEN = "mock-azure-bearer-token"
 

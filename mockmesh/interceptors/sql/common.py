@@ -1,9 +1,15 @@
 from __future__ import annotations
 
-import re
 import json
+import operator
+import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+_COMPARISONS = {
+    "=": operator.eq, "!=": operator.ne, "<>": operator.ne,
+    "<": operator.lt, ">": operator.gt, "<=": operator.le, ">=": operator.ge,
+}
 
 _SQL_DEFAULTS_PATH = Path(__file__).parent.parent.parent / "defaults" / "sql.json"
 _AWS_DEFAULTS_PATH = Path(__file__).parent.parent.parent / "defaults" / "aws.json"  # for RDS config fallback
@@ -645,13 +651,11 @@ def _eval_clause(clause: str, row: Dict[str, Any],
 
     lhs_val = row.get(col)
 
+    compare = _COMPARISONS.get(op)
+    if compare is None:
+        return False
     try:
-        if op == "=":   return lhs_val == rhs_val
-        if op in ("!=", "<>"): return lhs_val != rhs_val
-        if op == "<":   return lhs_val <  rhs_val
-        if op == ">":   return lhs_val >  rhs_val
-        if op == "<=":  return lhs_val <= rhs_val
-        if op == ">=":  return lhs_val >= rhs_val
+        return compare(lhs_val, rhs_val)
     except TypeError:
         return False
     return False

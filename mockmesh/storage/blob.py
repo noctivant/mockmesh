@@ -14,7 +14,29 @@ _META_SUFFIX = ".mockmesh-meta.json"
 
 
 def _etag(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()[:32]
+    return hashlib.md5(data).hexdigest()  # noqa: S324 – S3 ETags are MD5 digests
+
+
+_FOLDER_MARKER = ".mockmesh-folder"
+
+
+def _key_to_relpath(key: str) -> str:
+    """Map an object key to a safe path inside the bucket directory.
+
+    ``.``/``..`` segments are escaped so a key can never leave the workspace;
+    keys ending in ``/`` (S3 "folders") are stored as a marker file.
+    """
+    parts = key.lstrip("/").split("/")
+    if parts[-1] == "":
+        parts[-1] = _FOLDER_MARKER
+    safe = ["%2E" * len(p) if p in (".", "..") else p for p in parts if p]
+    return "/".join(safe) or _FOLDER_MARKER
+
+
+def _relpath_to_key(rel: str) -> str:
+    if rel.endswith(_FOLDER_MARKER):
+        rel = rel[: -len(_FOLDER_MARKER)]
+    return "/".join("." * (len(p) // 3) if p in ("%2E", "%2E%2E") else p for p in rel.split("/"))
 
 
 _BLOB_ROUTES: list = [
@@ -49,14 +71,12 @@ class BlobStorage(BaseStorage):
     def _route_subdir(bucket: str) -> str:
         return route_subdir(bucket, _BLOB_ROUTES)
 
-    def _object_path(self, bucket: str, key: str) -> Path:
-        safe_key = key.lstrip("/")
+    def _bucket_dir(self, bucket: str) -> Path:
         subdir = self._route_subdir(bucket)
-        if subdir:
-            target = self._blob_root / subdir
-            target.mkdir(parents=True, exist_ok=True)
-            return target / bucket / safe_key
-        return self._blob_root / bucket / safe_key
+        return (self._blob_root / subdir / bucket) if subdir else (self._blob_root / bucket)
+
+    def _object_path(self, bucket: str, key: str) -> Path:
+        return self._bucket_dir(bucket) / _key_to_relpath(key)
 
     def _meta_path(self, obj_path: Path) -> Path:
         return obj_path.parent / (obj_path.name + _META_SUFFIX)
@@ -119,25 +139,48 @@ class BlobStorage(BaseStorage):
         return True
 
     def list_objects(self, bucket: str, prefix: str = "") -> List[Dict[str, Any]]:
-        subdir = self._route_subdir(bucket)
-        bucket_dir = (self._blob_root / subdir / bucket) if subdir else (self._blob_root / bucket)
+        bucket_dir = self._bucket_dir(bucket)
         if not bucket_dir.exists():
             return []
         objects = []
         for path in bucket_dir.rglob("*"):
             if path.is_dir() or path.name.endswith(_META_SUFFIX):
                 continue
-            rel_key = str(path.relative_to(bucket_dir))
+            meta = self._read_meta(path)
+            rel_key = meta.get("key") or _relpath_to_key(path.relative_to(bucket_dir).as_posix())
             if prefix and not rel_key.startswith(prefix):
                 continue
-            meta = self._read_meta(path)
             objects.append({
                 "Key":          rel_key,
                 "Size":         path.stat().st_size,
                 "ETag":         f"\"{meta.get('etag', '')}\"",
                 "LastModified": meta.get("last_modified", ""),
+                "ContentType":  meta.get("content_type", "application/octet-stream"),
             })
+        objects.sort(key=lambda o: o["Key"])
         return objects
+
+    def create_bucket(self, bucket: str) -> None:
+        self._bucket_dir(bucket).mkdir(parents=True, exist_ok=True)
+
+    def bucket_exists(self, bucket: str) -> bool:
+        return self._bucket_dir(bucket).is_dir()
+
+    def delete_bucket(self, bucket: str) -> bool:
+        import shutil
+
+        d = self._bucket_dir(bucket)
+        if not d.is_dir():
+            return False
+        shutil.rmtree(d, ignore_errors=True)
+        return True
+
+    def clear(self) -> None:
+        import shutil
+
+        if self._blob_root.exists():
+            shutil.rmtree(self._blob_root, ignore_errors=True)
+        self._blob_root.mkdir(parents=True, exist_ok=True)
 
     # ------------------------------------------------------------------
     # Bucket management

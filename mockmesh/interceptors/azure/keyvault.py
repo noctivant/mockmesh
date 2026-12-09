@@ -3,19 +3,41 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Optional
 
-from mockmesh.interceptors.azure.utils import _enc, _get_body, _safe_json
+from mockmesh.interceptors.azure.utils import _JSON_HDR, _enc, _get_body, _safe_json
 from mockmesh.interceptors.responses import FakeAzureResponse
 
 if TYPE_CHECKING:
     from mockmesh.storage.manager import StorageManager
 
-_JSON_HDR = {"Content-Type": "application/json"}
+
+def _has_authorization(request: object) -> bool:
+    headers = getattr(request, "headers", None) or {}
+    return any(str(k).lower() == "authorization" and v for k, v in dict(headers).items())
+
+
+def _auth_challenge(tpl: dict) -> FakeAzureResponse:
+    """The 401 Key Vault answers to unauthenticated requests.
+
+    The SDK's challenge policy first sends writes *without* a body or token and
+    only retries with both after this challenge.
+    """
+    # Without a configured tenant the challenge names none, so the SDK asks the
+    # credential for a token in the credential's *own* tenant (any tenant works).
+    tenant = tpl.get("tenant_id", "")
+    header = (f'Bearer authorization="https://login.microsoftonline.com/{tenant}", '
+              f'resource="https://vault.azure.net"')
+    return FakeAzureResponse(401, {**_JSON_HDR, "WWW-Authenticate": header},
+                             _enc({"error": {"code": "Unauthorized", "message": "AKV10000: Request is missing a Bearer"
+                                             " or PoP token."}}))
 
 
 def handle_keyvault(
     sm: "StorageManager", parsed: dict, request: object,
     method: str, url: str, tpl: dict,
 ) -> Optional[FakeAzureResponse]:
+    if method in ("PUT", "PATCH", "POST") and not _has_authorization(request):
+        return _auth_challenge(tpl)
+
     secret_name = parsed["container"]
     body_data   = _safe_json(_get_body(request))
     vault_host  = tpl.get("vault_host", "https://mock-vault.vault.azure.net")

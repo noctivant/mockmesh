@@ -418,5 +418,5 @@
     "NOT_FOUND": {
       "error": { "code": "KeyNotFound", "message": "Key not found" }
     }
-  },
+  }
 }

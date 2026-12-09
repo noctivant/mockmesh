@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import inspect
 import json
-from typing import Any
+from typing import Any, Iterator
 
 
 def parse_request_body(request: Any) -> bytes:
@@ -138,19 +139,111 @@ _AZURE_HOSTS = (
 
 _GCP_HOSTS = (
     ".googleapis.com",
-    ".google.com",
     "metadata.google.internal",
     "accounts.google.com",
-    "oauth2.googleapis.com",
 )
 
 
+def _host(url: str) -> str:
+    from urllib.parse import urlparse
+
+    try:
+        return (urlparse(url).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def _host_matches(host: str, patterns: tuple) -> bool:
+    for p in patterns:
+        if p.startswith("."):
+            if host.endswith(p) or host == p[1:]:
+                return True
+        elif host == p or host.endswith("." + p):
+            return True
+    return False
+
+
 def cloud_provider_for_url(url: str) -> str:
-    url_lower = url.lower()
-    if any(h in url_lower for h in _AZURE_HOSTS):
+    """``"aws"``, ``"azure"``, ``"gcp"`` or ``""`` based on the URL's host name."""
+    host = _host(url)
+    if not host:
+        return ""
+    if _host_matches(host, _AZURE_HOSTS):
         return "azure"
-    if any(h in url_lower for h in _GCP_HOSTS):
+    if _host_matches(host, _GCP_HOSTS):
         return "gcp"
-    if any(h in url_lower for h in _AWS_HOSTS):
+    if _host_matches(host, _AWS_HOSTS):
         return "aws"
     return ""
+
+
+class Done:
+    """An already-finished awaitable.
+
+    Returned by methods that are synchronous in one client library and
+    ``async`` in another (``conn.close()`` in aiomysql vs psycopg), so both
+    ``obj.method()`` and ``await obj.method()`` work.
+    """
+
+    def __await__(self) -> Iterator[None]:
+        return iter(())
+
+    def __repr__(self) -> str:
+        return "None"
+
+
+DONE = Done()
+
+
+async def resolved(value: Any) -> Any:
+    """A coroutine that returns ``value`` – for objects that ``await obj`` should give back."""
+    return value
+
+
+class AsyncAdapter:
+    """An async client made from a sync adapter: its public methods become coroutines.
+
+    Used for ``azure.servicebus.aio`` and ``redis.asyncio``.
+
+    Methods named in ``factories`` stay synchronous (as ``get_queue_sender`` is
+    in ``azure.servicebus.aio``) and return wrapped adapters themselves.
+    ``async with`` and ``async for`` work.
+    """
+
+    def __init__(self, inner: Any, factories: Any = ()) -> None:
+        self._inner = inner
+        self._factories = frozenset(factories)
+
+    def __getattr__(self, name: str) -> Any:
+        if name in ("_inner", "_factories"):  # not set yet (e.g. during unpickling)
+            raise AttributeError(name)
+        attr = getattr(self._inner, name)
+        if name.startswith("_") or not callable(attr) or isinstance(attr, type) \
+                or inspect.iscoroutinefunction(attr):
+            return attr
+        if name in self._factories:
+            def factory(*args: Any, **kwargs: Any) -> "AsyncAdapter":
+                return AsyncAdapter(attr(*args, **kwargs))
+            return factory
+
+        async def method(*args: Any, **kwargs: Any) -> Any:
+            return attr(*args, **kwargs)
+        method.__name__ = name
+        return method
+
+    async def __aenter__(self) -> "AsyncAdapter":
+        return self
+
+    async def __aexit__(self, *_: Any) -> None:
+        close = getattr(self._inner, "close", None)
+        if callable(close):
+            close()
+
+    def __aiter__(self) -> Any:
+        async def items() -> Any:
+            for item in self._inner:
+                yield item
+        return items()
+
+    def __repr__(self) -> str:
+        return f"<async {self._inner!r}>"

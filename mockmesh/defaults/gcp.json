@@ -174,7 +174,7 @@
     },
     "projects_secrets_versions_access": {
       "name": "projects/{_config.project_id}/secrets/mock-secret/versions/latest",
-      "payload": { "data": "bW9jay1zZWNyZXQtdmFsdWU=", "dataCrc32c": "mock-crc" }
+      "payload": { "data": "bW9jay1zZWNyZXQtdmFsdWU=", "dataCrc32c": "2919568805" }
     },
     "projects_secrets_versions_get": {
       "name": "projects/{_config.project_id}/secrets/mock-secret/versions/1",

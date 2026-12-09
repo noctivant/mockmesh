@@ -1,18 +1,96 @@
 from __future__ import annotations
 
 import fnmatch
-import importlib
+import functools
+import time
 from typing import TYPE_CHECKING, Any, Optional
 
-import redis
-
-from mockmesh.core.fallback import FallbackConfig
+from mockmesh.config.validation import MATCH_FIELDS
 from mockmesh.core.logger import get_logger
-from mockmesh.interceptors.common import encode_value_bytes as _to_bytes
+from mockmesh.interceptors.client_adapter import command
+from mockmesh.interceptors.common import AsyncAdapter
 from mockmesh.plugins.base import BasePlugin
 
+
+def _enc(value: Any) -> str:
+    """Value/key -> stored text (bytes round-trip exactly, like real Redis)."""
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return bytes(value).decode("utf-8", "surrogateescape")
+    return str(value)
+
+
+def _to_bytes(value: Any) -> bytes:
+    if isinstance(value, bytes):
+        return value
+    if value is None:
+        return b""
+    return str(value).encode("utf-8", "surrogateescape")
+
+
+def _decode(value: Any) -> Any:
+    """Apply ``decode_responses=True`` to a command result."""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", "surrogateescape")
+    if isinstance(value, list):
+        return [_decode(v) for v in value]
+    if isinstance(value, tuple):
+        return tuple(_decode(v) for v in value)
+    if isinstance(value, set):
+        return {_decode(v) for v in value}
+    if isinstance(value, dict):
+        return {_decode(k): _decode(v) for k, v in value.items()}
+    return value
+
+
+def _seconds(value: Any) -> float:
+    """Seconds from an int/float or ``datetime.timedelta``."""
+    total = getattr(value, "total_seconds", None)
+    return float(total()) if callable(total) else float(value)
+
+
+def _expiry(entry: Optional[dict]) -> dict:
+    """The TTL fields of ``entry`` (kept when a command rewrites the value)."""
+    if not entry:
+        return {"ttl": -1}
+    return {"ttl": entry.get("ttl", -1), "expires_at": entry.get("expires_at")}
+
+
+def _to_wire(value: Any) -> Any:
+    """A handler/rule result as redis-py would return it (strings as bytes)."""
+    if isinstance(value, str):
+        return value.encode("utf-8", "surrogateescape")
+    if isinstance(value, (list, tuple)):
+        return [_to_wire(v) for v in value]
+    if isinstance(value, set):
+        return {_to_wire(v) for v in value}
+    if isinstance(value, dict):
+        return {_to_wire(k): _to_wire(v) for k, v in value.items()}
+    return value
+
+
+def _command(fn: Any) -> Any:
+    """Run a Redis command through the pipeline (``register_handler("redis", "GET")``,
+    ``"GET:feature:*"``; rules match ``operation``, ``key`` and ``db``) and honour
+    ``decode_responses``."""
+    name = fn.__name__.upper()
+
+    @functools.wraps(fn)
+    def wrapper(self: "_MockRedis", *args: Any, **kwargs: Any) -> Any:
+        first = args[0] if args else kwargs.get("name", "")
+        key = _enc(first) if isinstance(first, (str, bytes)) else ""
+        result = command(
+            self._plugin, "redis", name, lambda: fn(self, *args, **kwargs),
+            target=key, fields={"key": key, "db": self._db},
+            params={"args": list(args), "kwargs": kwargs}, aliases=(f"{name}:{key}" if key else "",),
+            context={"command": name, "key": key, "args": args, "kwargs": kwargs, "db": self._db},
+            adapt=_to_wire, from_rule=lambda rule: _to_wire(rule.body),
+        )
+        return _decode(result) if self.decode_responses else result
+
+    return wrapper
+
+
 if TYPE_CHECKING:
-    from mockmesh.response.engine import ResponseEngine
     from mockmesh.storage.manager import StorageManager
 
 _log = get_logger("interceptors.redis")
@@ -49,26 +127,43 @@ class _MockPipeline:
 
 class _MockRedis:
 
+    """In-process stand-in for ``redis.Redis`` (strings, hashes, lists, sets, TTLs, pipelines).
+
+    Values are kept in the workspace storage; ``decode_responses=True`` is honoured.
+    """
+
+    _plugin: Any = None
+
     def __init__(self, host: str = "localhost", port: int = 6379, db: int = 0,
                  _storage: "StorageManager | None" = None, **kwargs: Any) -> None:
         self._db = db
         self._sm = _storage
         self._collection = f"redis_{db}"
+        self.decode_responses = bool(kwargs.get("decode_responses", False))
 
     def _cache(self):
         return self._sm.cache
 
     def _get_entry(self, name: str) -> Optional[dict]:
-        return self._cache().get(self._collection, str(name))
+        entry = self._cache().get(self._collection, _enc(name))
+        if entry is not None and entry.get("expires_at") is not None and entry["expires_at"] <= time.time():
+            self._del_entry(name)
+            return None
+        return entry
 
     def _put_entry(self, name: str, entry: dict) -> None:
-        self._cache().put(self._collection, str(name), entry)
+        ttl = entry.get("ttl", -1)
+        if ttl is None or ttl < 0:
+            entry.pop("expires_at", None)
+        elif entry.get("expires_at") is None:
+            entry["expires_at"] = time.time() + ttl
+        self._cache().put(self._collection, _enc(name), entry)
 
     def _del_entry(self, name: str) -> bool:
-        return self._cache().delete(self._collection, str(name))
+        return self._cache().delete(self._collection, _enc(name))
 
     def _all_keys(self) -> list[str]:
-        return [r["key"] for r in self._cache().list(self._collection)]
+        return [r["key"] for r in self._cache().list(self._collection) if self._get_entry(r["key"]) is not None]
 
     # ------------------------------------------------------------------
     # String operations
@@ -76,22 +171,22 @@ class _MockRedis:
 
     def set(self, name: str, value: Any, ex: Any = None, px: Any = None,
             nx: bool = False, xx: bool = False) -> bool:
-        name = str(name)
+        name = _enc(name)
         existing = self._get_entry(name)
         if nx and existing is not None:
             return False
         if xx and existing is None:
             return False
-        ttl = -1
+        ttl: float = -1
         if ex is not None:
-            ttl = int(ex)
+            ttl = _seconds(ex)
         elif px is not None:
-            ttl = int(px) // 1000
-        self._put_entry(name, {"type": "string", "value": str(value), "ttl": ttl})
+            ttl = _seconds(px) / 1000
+        self._put_entry(name, {"type": "string", "value": _enc(value), "ttl": ttl})
         return True
 
     def get(self, name: str) -> Optional[bytes]:
-        entry = self._get_entry(str(name))
+        entry = self._get_entry(_enc(name))
         if entry is None or entry.get("type") != "string":
             return None
         return _to_bytes(entry["value"])
@@ -111,26 +206,26 @@ class _MockRedis:
         return self.set(name, value, ex=time)
 
     def incr(self, name: str, amount: int = 1) -> int:
-        name = str(name)
+        name = _enc(name)
         entry = self._get_entry(name)
         if entry is None:
             val = amount
         else:
             val = int(entry["value"]) + amount
-        self._put_entry(name, {"type": "string", "value": str(val), "ttl": entry.get("ttl", -1) if entry else -1})
+        self._put_entry(name, {"type": "string", "value": str(val), **_expiry(entry)})
         return val
 
     def decr(self, name: str, amount: int = 1) -> int:
         return self.incr(name, -amount)
 
     def append(self, name: str, value: Any) -> int:
-        name = str(name)
+        name = _enc(name)
         entry = self._get_entry(name)
         if entry is None:
-            new_val = str(value)
+            new_val = _enc(value)
         else:
-            new_val = str(entry["value"]) + str(value)
-        self._put_entry(name, {"type": "string", "value": new_val, "ttl": entry.get("ttl", -1) if entry else -1})
+            new_val = str(entry["value"]) + _enc(value)
+        self._put_entry(name, {"type": "string", "value": new_val, **_expiry(entry)})
         return len(new_val)
 
     # ------------------------------------------------------------------
@@ -140,14 +235,14 @@ class _MockRedis:
     def delete(self, *names: str) -> int:
         count = 0
         for n in names:
-            if self._del_entry(str(n)):
+            if self._del_entry(_enc(n)):
                 count += 1
         return count
 
     def exists(self, *names: str) -> int:
         count = 0
         for n in names:
-            if self._get_entry(str(n)) is not None:
+            if self._get_entry(_enc(n)) is not None:
                 count += 1
         return count
 
@@ -156,39 +251,55 @@ class _MockRedis:
         return [_to_bytes(k) for k in all_keys if fnmatch.fnmatch(k, pattern)]
 
     def type(self, name: str) -> str:
-        entry = self._get_entry(str(name))
+        entry = self._get_entry(_enc(name))
         if entry is None:
             return "none"
         return entry.get("type", "none")
 
     def expire(self, name: str, time: int) -> bool:
-        entry = self._get_entry(str(name))
+        entry = self._get_entry(_enc(name))
         if entry is None:
             return False
-        entry["ttl"] = int(time)
-        self._put_entry(str(name), entry)
+        entry["ttl"] = _seconds(time)
+        entry.pop("expires_at", None)
+        self._put_entry(_enc(name), entry)
         return True
 
+    def pexpire(self, name: str, time: int) -> bool:
+        return self.expire(name, _seconds(time) / 1000)
+
     def ttl(self, name: str) -> int:
-        entry = self._get_entry(str(name))
+        entry = self._get_entry(_enc(name))
         if entry is None:
             return -2
-        return entry.get("ttl", -1)
+        if entry.get("expires_at") is None:
+            return -1
+        return max(0, round(entry["expires_at"] - time.time()))
+
+    def pttl(self, name: str) -> int:
+        entry = self._get_entry(_enc(name))
+        if entry is None:
+            return -2
+        if entry.get("expires_at") is None:
+            return -1
+        return max(0, int((entry["expires_at"] - time.time()) * 1000))
 
     def persist(self, name: str) -> bool:
-        entry = self._get_entry(str(name))
+        entry = self._get_entry(_enc(name))
         if entry is None:
             return False
         entry["ttl"] = -1
-        self._put_entry(str(name), entry)
+        self._put_entry(_enc(name), entry)
         return True
 
     def rename(self, src: str, dst: str) -> bool:
-        entry = self._get_entry(str(src))
+        entry = self._get_entry(_enc(src))
         if entry is None:
+            import redis
+
             raise redis.exceptions.ResponseError("no such key")
-        self._del_entry(str(src))
-        self._put_entry(str(dst), entry)
+        self._del_entry(_enc(src))
+        self._put_entry(_enc(dst), entry)
         return True
 
     def dbsize(self) -> int:
@@ -214,7 +325,7 @@ class _MockRedis:
 
     def hset(self, name: str, key: str = None, value: Any = None,
              mapping: dict = None) -> int:
-        name = str(name)
+        name = _enc(name)
         entry = self._get_entry(name)
         if entry is None or entry.get("type") != "hash":
             entry = {"type": "hash", "value": {}, "ttl": -1}
@@ -222,74 +333,74 @@ class _MockRedis:
         if key is not None and value is not None:
             if key not in entry["value"]:
                 count += 1
-            entry["value"][str(key)] = str(value)
+            entry["value"][_enc(key)] = _enc(value)
         if mapping:
             for k, v in mapping.items():
-                if str(k) not in entry["value"]:
+                if _enc(k) not in entry["value"]:
                     count += 1
-                entry["value"][str(k)] = str(v)
+                entry["value"][_enc(k)] = _enc(v)
         self._put_entry(name, entry)
         return count
 
     def hget(self, name: str, key: str) -> Optional[bytes]:
-        entry = self._get_entry(str(name))
+        entry = self._get_entry(_enc(name))
         if entry is None or entry.get("type") != "hash":
             return None
-        val = entry["value"].get(str(key))
+        val = entry["value"].get(_enc(key))
         if val is None:
             return None
         return _to_bytes(val)
 
     def hgetall(self, name: str) -> dict:
-        entry = self._get_entry(str(name))
+        entry = self._get_entry(_enc(name))
         if entry is None or entry.get("type") != "hash":
             return {}
         return {_to_bytes(k): _to_bytes(v) for k, v in entry["value"].items()}
 
     def hdel(self, name: str, *keys: str) -> int:
-        entry = self._get_entry(str(name))
+        entry = self._get_entry(_enc(name))
         if entry is None or entry.get("type") != "hash":
             return 0
         count = 0
         for k in keys:
-            if str(k) in entry["value"]:
-                del entry["value"][str(k)]
+            if _enc(k) in entry["value"]:
+                del entry["value"][_enc(k)]
                 count += 1
-        self._put_entry(str(name), entry)
+        self._put_entry(_enc(name), entry)
         return count
 
     def hexists(self, name: str, key: str) -> bool:
-        entry = self._get_entry(str(name))
+        entry = self._get_entry(_enc(name))
         if entry is None or entry.get("type") != "hash":
             return False
-        return str(key) in entry["value"]
+        return _enc(key) in entry["value"]
 
     def hkeys(self, name: str) -> list[bytes]:
-        entry = self._get_entry(str(name))
+        entry = self._get_entry(_enc(name))
         if entry is None or entry.get("type") != "hash":
             return []
         return [_to_bytes(k) for k in entry["value"].keys()]
 
     def hvals(self, name: str) -> list[bytes]:
-        entry = self._get_entry(str(name))
+        entry = self._get_entry(_enc(name))
         if entry is None or entry.get("type") != "hash":
             return []
         return [_to_bytes(v) for v in entry["value"].values()]
 
     def hlen(self, name: str) -> int:
-        entry = self._get_entry(str(name))
+        entry = self._get_entry(_enc(name))
         if entry is None or entry.get("type") != "hash":
             return 0
         return len(entry["value"])
 
     def hincrby(self, name: str, key: str, amount: int = 1) -> int:
-        name = str(name)
+        name = _enc(name)
         entry = self._get_entry(name)
         if entry is None or entry.get("type") != "hash":
             entry = {"type": "hash", "value": {}, "ttl": -1}
-        cur = int(entry["value"].get(str(key), 0))
+        cur = int(entry["value"].get(_enc(key), 0))
         new_val = cur + amount
-        entry["value"][str(key)] = str(new_val)
+        entry["value"][_enc(key)] = str(new_val)
         self._put_entry(name, entry)
         return new_val
 
@@ -298,27 +409,27 @@ class _MockRedis:
     # ------------------------------------------------------------------
 
     def lpush(self, name: str, *values: Any) -> int:
-        name = str(name)
+        name = _enc(name)
         entry = self._get_entry(name)
         if entry is None or entry.get("type") != "list":
             entry = {"type": "list", "value": [], "ttl": -1}
         for v in values:
-            entry["value"].insert(0, str(v))
+            entry["value"].insert(0, _enc(v))
         self._put_entry(name, entry)
         return len(entry["value"])
 
     def rpush(self, name: str, *values: Any) -> int:
-        name = str(name)
+        name = _enc(name)
         entry = self._get_entry(name)
         if entry is None or entry.get("type") != "list":
             entry = {"type": "list", "value": [], "ttl": -1}
         for v in values:
-            entry["value"].append(str(v))
+            entry["value"].append(_enc(v))
         self._put_entry(name, entry)
         return len(entry["value"])
 
     def lpop(self, name: str) -> Optional[bytes]:
-        name = str(name)
+        name = _enc(name)
         entry = self._get_entry(name)
         if entry is None or entry.get("type") != "list" or not entry["value"]:
             return None
@@ -327,7 +438,7 @@ class _MockRedis:
         return _to_bytes(val)
 
     def rpop(self, name: str) -> Optional[bytes]:
-        name = str(name)
+        name = _enc(name)
         entry = self._get_entry(name)
         if entry is None or entry.get("type") != "list" or not entry["value"]:
             return None
@@ -336,7 +447,7 @@ class _MockRedis:
         return _to_bytes(val)
 
     def lrange(self, name: str, start: int, end: int) -> list[bytes]:
-        entry = self._get_entry(str(name))
+        entry = self._get_entry(_enc(name))
         if entry is None or entry.get("type") != "list":
             return []
         lst = entry["value"]
@@ -345,13 +456,13 @@ class _MockRedis:
         return [_to_bytes(v) for v in lst[start:end + 1]]
 
     def llen(self, name: str) -> int:
-        entry = self._get_entry(str(name))
+        entry = self._get_entry(_enc(name))
         if entry is None or entry.get("type") != "list":
             return 0
         return len(entry["value"])
 
     def lindex(self, name: str, index: int) -> Optional[bytes]:
-        entry = self._get_entry(str(name))
+        entry = self._get_entry(_enc(name))
         if entry is None or entry.get("type") != "list":
             return None
         lst = entry["value"]
@@ -365,14 +476,14 @@ class _MockRedis:
     # ------------------------------------------------------------------
 
     def sadd(self, name: str, *values: Any) -> int:
-        name = str(name)
+        name = _enc(name)
         entry = self._get_entry(name)
         if entry is None or entry.get("type") != "set":
             entry = {"type": "set", "value": [], "ttl": -1}
         members = set(entry["value"])
         count = 0
         for v in values:
-            s = str(v)
+            s = _enc(v)
             if s not in members:
                 count += 1
                 members.add(s)
@@ -381,14 +492,14 @@ class _MockRedis:
         return count
 
     def srem(self, name: str, *values: Any) -> int:
-        name = str(name)
+        name = _enc(name)
         entry = self._get_entry(name)
         if entry is None or entry.get("type") != "set":
             return 0
         members = set(entry["value"])
         count = 0
         for v in values:
-            s = str(v)
+            s = _enc(v)
             if s in members:
                 members.discard(s)
                 count += 1
@@ -397,19 +508,19 @@ class _MockRedis:
         return count
 
     def smembers(self, name: str) -> set[bytes]:
-        entry = self._get_entry(str(name))
+        entry = self._get_entry(_enc(name))
         if entry is None or entry.get("type") != "set":
             return set()
         return {_to_bytes(v) for v in entry["value"]}
 
     def sismember(self, name: str, value: Any) -> bool:
-        entry = self._get_entry(str(name))
+        entry = self._get_entry(_enc(name))
         if entry is None or entry.get("type") != "set":
             return False
-        return str(value) in entry["value"]
+        return _enc(value) in entry["value"]
 
     def scard(self, name: str) -> int:
-        entry = self._get_entry(str(name))
+        entry = self._get_entry(_enc(name))
         if entry is None or entry.get("type") != "set":
             return 0
         return len(entry["value"])
@@ -438,58 +549,85 @@ class _MockRedis:
         self.close()
 
 
+for _name, _fn in list(vars(_MockRedis).items()):
+    if callable(_fn) and not _name.startswith("_") and _name not in ("pipeline", "ping", "close"):
+        setattr(_MockRedis, _name, _command(_fn))
+
+
+class _MockAsyncPipeline(_MockPipeline):
+    """``redis.asyncio`` pipeline: commands queue synchronously, ``await pipe.execute()`` runs them."""
+
+    async def execute(self) -> list:  # type: ignore[override]
+        return _MockPipeline.execute(self)
+
+    async def __aenter__(self) -> "_MockAsyncPipeline":
+        return self
+
+    async def __aexit__(self, *args: Any) -> None:
+        pass
+
+
+class _MockAsyncRedis(AsyncAdapter):
+    """``redis.asyncio.Redis``: the same fake and data as :class:`_MockRedis`, with coroutine commands."""
+
+    def pipeline(self, transaction: bool = True, shard_hint: Any = None) -> _MockAsyncPipeline:
+        return _MockAsyncPipeline(self._inner)
+
+    async def aclose(self, close_connection_pool: Any = None) -> None:
+        self._inner.close()
+
+
 class RedisInterceptor(BasePlugin):
+    """Replaces ``redis.Redis`` / ``StrictRedis`` / ``redis.from_url`` (and the same names in
+    ``redis.asyncio``) with a storage-backed fake."""
 
     name = "redis"
+    rule_fields = MATCH_FIELDS["redis"]
 
-    def __init__(self, response_engine: "ResponseEngine") -> None:
-        super().__init__(response_engine)
-        self._originals: dict[str, Any] = {}
+    @property
+    def _defaults(self) -> dict:  # backwards compatibility
+        return self.defaults
 
-    def activate(
-        self,
-        config: dict,
-        *,
-        storage: "Any | None" = None,
-        provider_defaults: Optional[dict] = None,
-        fallback_config: Optional[FallbackConfig] = None,
-        custom_handlers: Optional[dict] = None,
-        **_: Any,
-    ) -> None:
-        self._fallback_config = fallback_config
-        self._custom_handlers = custom_handlers if custom_handlers is not None else {}
-        self.storage = storage
-        self._defaults: dict = {}
-        if provider_defaults is not None:
-            self._defaults = provider_defaults.get("redis", {})
-        self._patch_redis()
-        self._active = True
-        _log.info("Redis interceptor activated")
+    def patch(self) -> None:
+        import redis
 
-    def deactivate(self) -> None:
-        if not self._active:
-            return
-        for key, original in self._originals.items():
-            module_path, attr = key.rsplit(".", 1)
-            try:
-                mod = importlib.import_module(module_path)
-                setattr(mod, attr, original)
-            except Exception:
-                pass
-        self._originals.clear()
-        self._active = False
-        _log.info("Redis interceptor deactivated")
+        sm, plugin = self.storage, self
 
-    def _patch_redis(self) -> None:
-        sm = self.storage
+        class Redis(_MockRedis):
+            _plugin = plugin
 
-        class _Redis(_MockRedis):
-            def __init__(self, host: str = "localhost", port: int = 6379,
-                         db: int = 0, **kwargs: Any):
+            def __init__(self, host: str = "localhost", port: int = 6379, db: int = 0, **kwargs: Any):
                 super().__init__(host=host, port=port, db=db, _storage=sm, **kwargs)
 
-        self._originals["redis.Redis"] = redis.Redis
-        self._originals["redis.StrictRedis"] = redis.StrictRedis
-        redis.Redis = _Redis  # type: ignore
-        redis.StrictRedis = _Redis  # type: ignore
-        _log.debug("Patched redis.Redis / StrictRedis")
+            @classmethod
+            def from_url(cls, url: str, **kwargs: Any) -> "Redis":
+                from urllib.parse import urlparse
+
+                parsed = urlparse(url)
+                path = (parsed.path or "/0").lstrip("/")
+                db = int(kwargs.pop("db", path or 0) or 0)
+                return cls(host=parsed.hostname or "localhost", port=parsed.port or 6379, db=db, **kwargs)
+
+        self._patches.patch(redis, "Redis", Redis)
+        self._patches.patch(redis, "StrictRedis", Redis)
+        self._patches.patch(redis, "from_url", Redis.from_url)
+
+        try:
+            import redis.asyncio as redis_asyncio
+        except ImportError:  # redis < 4.2
+            redis_asyncio = None
+        if redis_asyncio is not None:
+            class AsyncRedis(_MockAsyncRedis):
+                def __init__(self, host: str = "localhost", port: int = 6379, db: int = 0, **kwargs: Any):
+                    super().__init__(Redis(host=host, port=port, db=db, **kwargs))
+
+                @classmethod
+                def from_url(cls, url: str, **kwargs: Any) -> "AsyncRedis":
+                    client = cls.__new__(cls)
+                    _MockAsyncRedis.__init__(client, Redis.from_url(url, **kwargs))
+                    return client
+
+            self._patches.patch(redis_asyncio, "Redis", AsyncRedis)
+            self._patches.patch(redis_asyncio, "StrictRedis", AsyncRedis)
+            self._patches.patch(redis_asyncio, "from_url", AsyncRedis.from_url)
+        _log.info("Redis interceptor activated", extra={"mm_async": redis_asyncio is not None})

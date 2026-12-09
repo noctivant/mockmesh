@@ -35,53 +35,20 @@ classifiers = [
     "Typing :: Typed",
 ]
 requires-python = ">=3.9"
-dependencies = [
-    # HTTP (always required — used by GCP interceptor and HTTP interceptor)
-    "requests>=2.28.0",
-    # AWS
-    "boto3>=1.20.0",
-    "botocore>=1.23.0",
-    # Azure core transport + services
-    "azure-core>=1.24.0",
-    "azure-storage-blob>=12.0.0",
-    "azure-cosmos>=4.0.0",
-    "azure-servicebus>=7.0.0",
-    "azure-keyvault-secrets>=4.0.0",
-    "azure-identity>=1.12.0",
-    "azure-mgmt-sql>=3.0.0",
-    "azure-mgmt-redis>=13.0.0",
-    "azure-mgmt-containerservice>=20.0.0",
-    "azure-mgmt-containerinstance>=9.0.0",
-    # Kafka (both libraries supported; confluent preferred, kafka-python as fallback)
-    "confluent-kafka>=1.9.0",
-    "kafka-python>=2.0.0",
-    # RabbitMQ
-    "pika>=1.2.0",
-    # Direct SQL (psycopg2 requires libpq; pymysql is pure-Python)
-    "psycopg2-binary>=2.9.0",
-    "pymysql>=1.1.0",
-    "mysql-connector-python>=8.0.0",
-    # MongoDB
-    "pymongo>=4.0.0",
-    # Redis
-    "redis>=4.0.0",
-    # Azure Event Hubs + Storage Queue + Table + App Configuration
-    "azure-eventhub>=5.0.0",
-    "azure-storage-queue>=12.0.0",
-    "azure-data-tables>=12.0.0",
-    "azure-appconfiguration>=1.4.0",
-]
+# MockMesh itself needs nothing beyond the standard library: it intercepts the
+# SDKs *you* already use. Extras pin compatible SDK versions for convenience.
+dependencies = []
 
 [project.optional-dependencies]
-# Install extras control which providers MockMesh activates at runtime.
-# MockMesh auto-detects installed packages — no providers= argument needed.
+# MockMesh auto-detects installed client libraries and activates the matching
+# providers – no providers= argument needed. HTTP (urllib, http.client,
+# urllib3, requests, httpx) and GCP are always available.
 #
-#   pip install mockmesh            → all providers
-#   pip install mockmesh[aws]       → AWS only
-#   pip install mockmesh[aws,kafka] → AWS + Kafka only
-#
-# Omitting an extra means its interceptor is silently skipped at startup.
+#   pip install mockmesh                → mock whatever SDKs are installed
+#   pip install "mockmesh[aws,kafka]"   → also install boto3 + Kafka clients
+#   pip install "mockmesh[all]"         → every supported SDK (the 0.1.0 default)
 http      = ["requests>=2.28.0"]
+httpx     = ["httpx>=0.23.0"]
 aws       = ["boto3>=1.20.0", "botocore>=1.23.0"]
 azure     = [
     "azure-core>=1.24.0",
@@ -99,13 +66,27 @@ azure     = [
     "azure-data-tables>=12.0.0",
     "azure-appconfiguration>=1.4.0",
 ]
-gcp       = ["requests>=2.28.0"]
+gcp       = ["requests>=2.28.0", "google-auth>=2.0.0"]
 kafka     = ["confluent-kafka>=1.9.0", "kafka-python>=2.0.0"]
 rabbitmq  = ["pika>=1.2.0"]
 sql       = ["psycopg2-binary>=2.9.0", "pymysql>=1.1.0", "mysql-connector-python>=8.0.0"]
 mongodb   = ["pymongo>=4.0.0"]
 redis     = ["redis>=4.0.0"]
+# Export every intercepted call as an OpenTelemetry span (bring your own SDK/exporter).
+otel      = ["opentelemetry-api>=1.20.0"]
+all       = ["mockmesh[http,httpx,aws,azure,gcp,kafka,rabbitmq,sql,mongodb,redis,otel]"]
 dev = [
+    "mockmesh[all]",
+    "opentelemetry-sdk>=1.20.0",
+    # Google clients exercised by tests/test_gcp_grpc.py and tests/test_http_cloud.py
+    "google-cloud-pubsub>=2.0.0",
+    "google-cloud-secret-manager>=2.0.0",
+    "google-cloud-storage>=2.0.0",
+    # async clients in tests/test_async_clients.py and tests/test_databases.py
+    "aiohttp>=3.8.0",
+    "asyncpg>=0.27.0",
+    "aiomysql>=0.2.0",
+    "psycopg[binary]>=3.1.0",
     "pytest>=7.0",
     "pytest-cov>=4.0",
     "black>=23.0",
@@ -114,6 +95,12 @@ dev = [
     "build>=1.0",
     "twine>=4.0",
 ]
+
+[project.scripts]
+mockmesh = "mockmesh.__main__:main"
+
+[project.entry-points.pytest11]
+mockmesh = "mockmesh.pytest_plugin"
 
 [project.urls]
 Homepage = "https://mockmesh.netlify.app"
@@ -127,10 +114,12 @@ where = ["."]
 include = ["mockmesh*"]
 
 [tool.setuptools.package-data]
+"mockmesh" = ["py.typed"]
 "mockmesh.defaults" = ["*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 addopts = "-v --tb=short"
 
 [tool.black]

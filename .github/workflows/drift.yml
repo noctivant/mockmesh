@@ -1,0 +1,35 @@
+name: SDK drift
+
+# MockMesh emulates what client libraries send and expect. New releases of
+# boto3 / azure-* / google-cloud-* / redis / pymongo … can change protocols,
+# error codes or response shapes. Every night, run the suite against the newest
+# release of every client library (no real cloud is contacted) and list the
+# versions used, so a failure points at the release that drifted.
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  latest-clients:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install --upgrade pip
+      - run: pip install --upgrade --upgrade-strategy eager -e ".[dev]"
+      - name: Client library versions
+        run: |
+          {
+            echo '### Client library versions'
+            echo '```'
+            pip list --format=freeze | grep -iE '^(boto|botocore|azure-|google-|grpcio|redis|pymongo|motor|psycopg|pymysql|mysql-connector|aiomysql|asyncpg|kafka|confluent|pika|aio-pika|aiohttp|httpx|requests|urllib3)' || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - run: pytest -q -rf
