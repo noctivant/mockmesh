@@ -5,9 +5,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
-## [Unreleased]
+## [1.0.0] — 2026-12-11 (First Stable Release)
 
-Rewrite focused on simplicity, correctness and observability. The Python API is unchanged and only extended. See *Changed* for the packaging change (SDKs are now optional extras) and for behaviour changes that make the mocks match the real services more closely.
+First stable release: the development status moves from Beta to Production/Stable. A rewrite focused on simplicity, correctness and observability. The Python API is unchanged and only extended. See *Changed* for the packaging change (SDKs are now optional extras) and for behaviour changes that make the mocks match the real services more closely.
 
 ### Architecture: one pipeline for every provider
 - Every intercepted call -- HTTP, AWS, Azure, GCP, Kafka, RabbitMQ, SQL, MongoDB, Redis and third-party plugins -- is now a `mockmesh.Call` answered by one shared pipeline: custom handler → user rule → emulator → fallback policy. Provider code only adapts a client library to a `Call`, so every feature below works the same for all providers.

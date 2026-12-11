@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mockmesh"
-version = "0.1.0"
+version = "1.0.0"
 description = "Intercept and mock AWS, Azure, GCP, Kafka, RabbitMQ, MongoDB, Redis and HTTP calls locally — no application changes required"
 readme = "README.md"
 license = { text = "BSL-1.1" }
@@ -16,7 +16,7 @@ keywords = [
     "boto3", "botocore", "mocking", "interceptor",
 ]
 classifiers = [
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
     "Intended Audience :: Information Technology",
     "License :: Other/Proprietary License",

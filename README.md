@@ -4,7 +4,7 @@
 [![Python versions](https://img.shields.io/pypi/pyversions/mockmesh.svg)](https://pypi.org/project/mockmesh/)
 [![License: BSL-1.1](https://img.shields.io/badge/License-BSL--1.1-blue.svg)](https://spdx.org/licenses/BSL-1.1.html)
 
-> **v0.1.0 Beta** | BSL-1.1 Licensed
+> **v1.0.0** | Source-available under BSL-1.1 | [Website](https://mockmesh.netlify.app) · [Docs](https://mockmesh.netlify.app/docs/) · [Changelog](https://github.com/noctivant/mockmesh/blob/main/CHANGELOG.md)
 
 > **Run your application locally without touching external services -- no `if ENV == local` required.**
 
@@ -111,7 +111,7 @@ Initialize **before** your code looks up `Producer`, `MongoClient`, `psycopg2.co
 | `capture_payloads` | `bool` | `False` | Add request/response bodies to spans (truncated to 4 KB) |
 | `journal_size` | `int` | `1000` | How many recent calls `engine.calls` keeps |
 | `strict` | `bool \| list[str]` | `False` | Fail instead of making answers up: unknown operations raise `UnknownOperationError`, missing objects/secrets/topics get the service's 404 (all providers, or only those listed) |
-| `record` | `str \| Path` | `None` | Record real responses into this rules file, replay them afterwards (see [Record and replay](#record-and-replay)) |
+| `record` | `str \| Path` | `None` | Record real responses into this rules file, replay them afterwards (see [Record and replay](https://github.com/noctivant/mockmesh#record-and-replay)) |
 
 ```python
 engine = mockmesh.initialize(
@@ -201,7 +201,7 @@ The engine returned by `initialize()` or `engine()` exposes:
 | `engine.fallback_config` | `FallbackConfig` | Access to modify fallback behavior after initialization |
 | `engine.response_engine` | `ResponseEngine` | The response resolution engine (advanced usage) |
 | `engine.workspace` | `Path` | Directory holding the mocked state |
-| `engine.calls` | `CallJournal` | Every intercepted call, newest last (see [Inspecting calls](#inspecting-calls)) |
+| `engine.calls` | `CallJournal` | Every intercepted call, newest last (see [Inspecting calls](https://github.com/noctivant/mockmesh#inspecting-calls)) |
 | `engine.telemetry_enabled` | `bool` | Whether calls are exported as OpenTelemetry spans |
 | `engine.reset()` | method | Same as `mockmesh.reset()` (also clears the journal) |
 
@@ -485,7 +485,7 @@ Or place them in `.mockmesh/` at your project root -- they're picked up automati
 
 | Provider | Key Services | Operations |
 |---|---|---|
-| **AWS** | S3, DynamoDB, SQS, SNS, Lambda, ECS, EKS, ECR, ElastiCache, SecretsManager, SSM, STS, IAM, CloudWatch, EventBridge, RDS/Aurora | 290+ |
+| **AWS** | S3, DynamoDB, SQS, SNS, Lambda, ECS, EKS, ECR, ElastiCache, SecretsManager, SSM, STS, IAM, CloudWatch, EventBridge, Kinesis, RDS/Aurora | 290+ |
 | **Azure** | Blob, Cosmos DB, Service Bus, Key Vault, Event Hubs, Storage Queue, Table Storage, App Configuration, SQL, Redis, AKS, ACI | 80+ |
 | **GCP** | GCS, Pub/Sub, Secret Manager, Firestore, BigQuery, Spanner, GKE, Cloud Run | 40+ |
 
@@ -845,12 +845,12 @@ mockmesh.register_plugin(BillingPlugin())
 ```python
 from mockmesh.interceptors.aws.plugin import register_service
 
-def kinesis(storage, request, operation, params):
+def firehose(storage, request, operation, params):
     if operation == "PutRecord":
-        return {"ShardId": "shardId-000000000000", "SequenceNumber": "1"}
+        return {"RecordId": "record-1", "Encrypted": False}
     return None                                   # fall back to the built-in defaults
 
-register_service("kinesis", kinesis)
+register_service("firehose", firehose)
 ```
 
 `mockmesh.interceptors.azure.plugin.register_service(name, emulator)` does the same for Azure HTTP services.
@@ -859,4 +859,4 @@ register_service("kinesis", kinesis)
 
 ## License
 
-BSL-1.1 (Business Source License) -- free for non-commercial use, commercial license required for production. See [LICENSE](LICENSE) for details.
+BSL-1.1 (Business Source License) -- free for non-commercial use, commercial license required for production. See [LICENSE](https://github.com/noctivant/mockmesh/blob/main/LICENSE) for details.

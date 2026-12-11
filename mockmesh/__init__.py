@@ -40,7 +40,7 @@ from mockmesh.plugins.base import BasePlugin
 from mockmesh.response.engine import MockResponse, ResponseEngine
 from mockmesh.storage.manager import StorageManager
 
-__version__ = "0.1.0"  # keep in sync with pyproject.toml
+__version__ = "1.0.0"  # keep in sync with pyproject.toml
 
 __all__ = [
     "initialize", "shutdown", "engine", "reset", "get_engine",
